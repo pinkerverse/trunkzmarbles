@@ -1,7 +1,7 @@
 /* TRUNKZ: fixed-step circle/segment physics, shared by app and regression tests. */
 (function(root){
 'use strict';
-const W=540,H=960,R=21,LEFT=43,RIGHT=467,FINISH=3620,CATCH=FINISH+136,WALL=7,GRAVITY=500,MAX_FALL=480,MAX_BOUNCE=250,DT=1/240;
+const W=540,H=960,R=21,LEFT=43,RIGHT=467,FINISH=4530,CATCH=FINISH+136,WALL=7,GRAVITY=500,MAX_FALL=480,MAX_BOUNCE=250,DT=1/240;
 const names=['SUNNY','PINK','BLUE','LILAC','RED','ORANGE','MINT'];
 // Each course pairs an upper section with a lower section.
 const courses=[
@@ -44,43 +44,81 @@ function create(seed,family){
  // The full-width gate disappears on GO, releasing all seven from the same height.
  const gate={x1:LEFT,y1:336,x2:RIGHT,y2:336,thickness:8};
  const places=[93,147,201,255,309,363,417];
- if(upper===0){
-  funnel(255,735,100,96);rotor(255,890,150,.85,'shutter');
-  line(LEFT,1055,383,1152);pins(1400);
- }else if(upper===1){
-  funnel(255,735,100,100);rotor(255,1000,200,1.3,'seesaw');
-  pins(1400);
- }else{
-  funnel(255,735,100,92);pins(1010,false);
-  rotor(255,1320,200,1.15,'seesaw');
-  line(LEFT,1485,205,1540);line(RIGHT,1485,305,1540);
+ const upperSection=()=>{
+  if(upper===0){
+   funnel(255,735,100,96);rotor(255,890,150,.85,'shutter');
+   line(LEFT,1055,383,1152);pins(1400);
+  }else if(upper===1){
+   funnel(255,735,100,100);rotor(255,1000,200,1.3,'seesaw');
+   pins(1400);
+  }else{
+   funnel(255,735,100,92);pins(1010,false);
+   rotor(255,1320,200,1.15,'seesaw');
+   line(LEFT,1485,205,1540);line(RIGHT,1485,305,1540);
+  }
+ };
+ const lowerSection=()=>{
+  if(lower===0){
+   funnel(255,1700,100,96);rotor(255,1840,135,1.3,'pendulum');
+   line(127,2190,RIGHT,2080);funnel(255,2350,100,92);
+   largePins(2530);
+   line(LEFT,2700,205,2752);line(RIGHT,2700,305,2752);
+  }else if(lower===1){
+   funnel(255,1690,100,90);
+   line(255,1880,140,2000);line(255,1880,370,2000);
+   line(LEFT,2140,205,2200);line(RIGHT,2140,305,2200);
+   rotor(255,2340,180,-1.45);funnel(255,2520,100,90);
+   largePins(2730);
+  }else if(lower===2){
+   funnel(280,1690,100,92);rotor(255,1910,132,1.4,'pendulum');
+   line(LEFT,2135,383,2220);line(127,2445,RIGHT,2345);
+   funnel(255,2590,100,90);largePins(2740);
+  }else{
+   funnel(255,1700,100,90);rotor(255,1930,180,1.45,'seesaw');
+   line(LEFT,2110,378,2210);line(160,2380,RIGHT,2280);
+   funnel(255,2480,100,85);largePins(2640);
+  }
+ };
+ const crossWheel=()=>rotor(255,190,278,1.45,'cross');
+ const windingChute=()=>{
+  const direction=random()<.5?-1:1;
+  funnel(255,0,100,94);
+  for(const side of [-50,50]){
+   let x=255+side,y=94;
+   for(let i=1;i<=16;i++){
+    const progress=i/16;
+    const nextX=255+side+direction*78*Math.sin(2*Math.PI*progress);
+    const nextY=94+360*progress;
+    line(x,y,nextX,nextY,'chute');
+    x=nextX;y=nextY;
+   }
+  }
+ };
+ // Shuffle complete sections so their internal clearances stay intact.
+ const sections=[
+  {build:upperSection,origin:735,height:925},
+  {build:lowerSection,origin:1690,height:1200},
+  {build:crossWheel,origin:0,height:390},
+  {build:windingChute,origin:0,height:540}
+ ];
+ for(let i=sections.length-1;i>0;i--){
+  const j=Math.floor(random()*(i+1));
+  [sections[i],sections[j]]=[sections[j],sections[i]];
  }
- if(lower===0){
-  funnel(255,1700,100,96);rotor(255,1840,135,1.3,'pendulum');
-  line(127,2190,RIGHT,2080);funnel(255,2350,100,92);
-  largePins(2530);
-  line(LEFT,2700,205,2752);line(RIGHT,2700,305,2752);
- }else if(lower===1){
-  funnel(255,1690,100,90);
-  line(255,1880,140,2000);line(255,1880,370,2000);
-  line(LEFT,2140,205,2200);line(RIGHT,2140,305,2200);
-  rotor(255,2340,180,-1.45);funnel(255,2520,100,90);
-  largePins(2730);
- }else if(lower===2){
-  funnel(280,1690,100,92);rotor(255,1910,132,1.4,'pendulum');
-  line(LEFT,2135,383,2220);line(127,2445,RIGHT,2345);
-  funnel(255,2590,100,90);largePins(2740);
- }else{
-  funnel(255,1700,100,90);rotor(255,1930,180,1.45,'seesaw');
-  line(LEFT,2110,378,2210);line(160,2380,RIGHT,2280);
-  funnel(255,2480,100,85);largePins(2640);
+ let sectionY=735;
+ for(const {build,origin,height} of sections){
+  const railStart=rails.length,rotorStart=rotors.length,pegStart=bumpers.length;
+  build();
+  const offset=sectionY-origin;
+  for(const rail of rails.slice(railStart)){rail.y1+=offset;rail.y2+=offset;}
+  for(const obstacle of [...rotors.slice(rotorStart),...bumpers.slice(pegStart)])obstacle.y+=offset;
+  sectionY+=height;
  }
- line(127,2990,RIGHT,2880);
- pins(3210,true,2);
- funnel(255,3460,100,78);
- pins(480,false,2,false);
- // Fixed, aligned rails keep the sections readable. Variation comes from the
- // shuffled grid and moving-obstacle speeds/phases, never misaligned funnel halves.
+ line(127,3900,RIGHT,3790);
+ pins(4120,true,2);
+ funnel(255,4370,100,78);
+ [80,150,220,290,360,430].forEach(x=>peg(x,480));
+ [115,185,255,325,395].forEach(x=>peg(x,560));
  const catchRail={x1:LEFT,y1:CATCH,x2:RIGHT,y2:CATCH,thickness:12,kind:'catch'};rails.push(catchRail);
  for(let i=6;i>0;i--){const j=Math.floor(random()*(i+1));[places[i],places[j]]=[places[j],places[i]];}
  // A shared sideways drift varies the first contact without giving one slot a head start.
@@ -107,14 +145,17 @@ function pair(a,b){
  const vn=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;if(vn<0){const j=-vn*.64;a.vx-=j*nx;a.vy-=j*ny;b.vx+=j*nx;b.vy+=j*ny;}return true;
 }
 function movingSegments(world){
- return world.rotors.map(s=>{
+ return world.rotors.flatMap(s=>{
   if(s.type==='shutter'){const x=s.x+125*Math.sin(world.time*s.s+s.phase);return {x1:x-s.l/2,y1:s.y,x2:x+s.l/2,y2:s.y,thickness:s.thickness,cx:x,cy:s.y,omega:0,vx:125*s.s*Math.cos(world.time*s.s+s.phase),type:s.type};}
   let a=s.a,omega=s.s;
   if(s.type==='seesaw'){a=.47*Math.sin(world.time*s.s+s.phase);omega=.47*s.s*Math.cos(world.time*s.s+s.phase);}
   else if(s.type==='pendulum'){a=Math.PI/2+.73*Math.sin(world.time*s.s+s.phase);omega=.73*s.s*Math.cos(world.time*s.s+s.phase);}
   else a=s.a+s.s*world.time;
-  const c=Math.cos(a),v=Math.sin(a),half=s.type==='pendulum'?0:s.l/2;
-  return {x1:s.x-c*half,y1:s.y-v*half,x2:s.x+c*(s.type==='pendulum'?s.l:s.l/2),y2:s.y+v*(s.type==='pendulum'?s.l:s.l/2),thickness:s.thickness,cx:s.x,cy:s.y,omega,type:s.type};
+  const segment=angle=>{
+   const c=Math.cos(angle),v=Math.sin(angle),half=s.type==='pendulum'?0:s.l/2;
+   return {x1:s.x-c*half,y1:s.y-v*half,x2:s.x+c*(s.type==='pendulum'?s.l:s.l/2),y2:s.y+v*(s.type==='pendulum'?s.l:s.l/2),thickness:s.thickness,cx:s.x,cy:s.y,omega,type:s.type};
+  };
+  return s.type==='cross'?[segment(a),segment(a+Math.PI/2)]:segment(a);
  });
 }
 function step(world,dt=DT,continueFinish=false){

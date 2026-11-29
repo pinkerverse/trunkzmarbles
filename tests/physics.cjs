@@ -17,7 +17,7 @@ for(let family=0;family<P.families.length;family++){
  const {rails,rotors,bumpers}=P.create(1,family);
  layouts.add(JSON.stringify([rails,rotors.map(({x,y,l,type})=>({x,y,l,type})),bumpers]));
  assert.deepEqual(bumpers.filter(p=>p.y<735).map(({x,y})=>[x,y]),[
-  ...[111,183,255,327,399].map(x=>[x,480]),...[147,219,291,363].map(x=>[x,560])
+  ...[80,150,220,290,360,430].map(x=>[x,480]),...[115,185,255,325,395].map(x=>[x,560])
  ]);
  assert.equal(bumpers.filter(p=>p.r===22).length,5);
  const races=[],winners=new Set();
@@ -27,7 +27,7 @@ for(let family=0;family<P.families.length;family++){
    const a=w.rails[i],b=w.rails[++i],gap=Math.abs(a.x2-b.x2);assert.equal(b.kind,'funnel');assert.equal(a.y1,b.y1);assert.equal(a.y2,b.y2);
    assert(gap<=100&&gap>=4*P.R+a.thickness+4,'Outlet must be tight but wide enough for two marbles');
   }
-  while(!w.done&&w.time<40){P.step(w);for(const p of w.marbles){assert(Number.isFinite(p.x+p.y+p.vx+p.vy+p.angle));assert(p.x>=P.LEFT+p.r+P.WALL/2-.01&&p.x<=P.RIGHT-p.r-P.WALL/2+.01);assert(p.vy<=P.MAX_FALL+.001);}if(w.finishers.length<3)assert(!w.done);}
+  while(!w.done&&w.time<55){P.step(w);for(const p of w.marbles){assert(Number.isFinite(p.x+p.y+p.vx+p.vy+p.angle));assert(p.x>=P.LEFT+p.r+P.WALL/2-.01&&p.x<=P.RIGHT-p.r-P.WALL/2+.01);assert(p.vy<=P.MAX_FALL+.001);}if(w.finishers.length<3)assert(!w.done);}
   assert(w.done,`Stall: family ${family}, seed ${seed}`);assert(w.finishers.length>=3);assert(w.time-w.podiumTime<=P.DT+.000001);
   const time=w.time,order=w.finishers.map(p=>p.id);P.step(w);assert.equal(w.time,time);assert.deepEqual(w.finishers.map(p=>p.id),order);
   assert.equal(new Set(order).size,order.length);for(let i=1;i<w.finishers.length;i++)assert(w.finishers[i].finishedAt>=w.finishers[i-1].finishedAt);
