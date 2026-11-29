@@ -79,16 +79,26 @@ function create(seed,family){
    funnel(255,2480,100,85);largePins(2640);
   }
  };
- const crossWheel=()=>rotor(255,190,278,1.45,'cross');
+ const crossWheel=()=>rotor(255,190,314,-1.25,'cross');
  const windingChute=()=>{
   const direction=random()<.5?-1:1;
-  funnel(255,0,100,94);
-  for(const side of [-50,50]){
-   let x=255+side,y=94;
-   for(let i=1;i<=16;i++){
-    const progress=i/16;
-    const nextX=255+side+direction*78*Math.sin(2*Math.PI*progress);
-    const nextY=94+360*progress;
+  for(const side of [-1,1]){
+   const wall=side<0?LEFT:RIGHT;
+   const mouth=255+side*55;
+   let x=wall,y=0;
+   // Ease the flared inlet into the same vertical tangent as the chute.
+   for(let i=1;i<=12;i++){
+    const t=i/12;
+    const nextX=mouth+(wall-mouth)*(1-t)**2;
+    const nextY=145*t;
+    line(x,y,nextX,nextY,'chute');
+    x=nextX;y=nextY;
+   }
+   for(let i=1;i<=28;i++){
+    const t=i/28;
+    const phase=t*t*(3-2*t);
+    const nextX=mouth+direction*47*Math.sin(2*Math.PI*phase);
+    const nextY=145+320*t;
     line(x,y,nextX,nextY,'chute');
     x=nextX;y=nextY;
    }
