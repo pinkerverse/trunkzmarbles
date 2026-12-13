@@ -195,57 +195,23 @@ function pin(x,y,r,impact=0){
  ctx.restore();
 }
 
-function chuteStroke(segments,width,offset,color){
- const start=segments[0];
- ctx.beginPath();
- ctx.moveTo(start.x1+offset,start.y1);
- for(const segment of segments)ctx.lineTo(segment.x2+offset,segment.y2);
- ctx.lineCap='round';
- ctx.lineJoin='round';
- ctx.lineWidth=width;
- ctx.strokeStyle=color;
- ctx.stroke();
-}
-
-function paintChute(segments){
- const first=segments[0],last=segments[segments.length-1];
- if(last.y2<camera-24||first.y1>camera+H+24)return;
- // Paint the whole curve in layers so adjacent collision segments leave no seams.
- chuteStroke(segments,13,3,'#040509');
- chuteStroke(segments,10,0,'#596575');
- chuteStroke(segments,7,-.75,'rgba(185,202,220,.61)');
- chuteStroke(segments,2.1,-2.5,'rgba(249,252,255,.86)');
-}
-
-function paintRails(){
- const rails=world.rails;
- for(let i=0;i<rails.length;i++){
-  const rail=rails[i];
-  if(rail.kind!=='chute'){
-   glassRail(rail.x1,rail.y1,rail.x2,rail.y2,rail.thickness);
-   continue;
-  }
-  const first=i;
-  while(i+1<rails.length&&rails[i+1].kind==='chute'&&
-   rails[i].x2===rails[i+1].x1&&rails[i].y2===rails[i+1].y1)i++;
-  paintChute(rails.slice(first,i+1));
- }
-}
-
 function course(){
  ctx.save();
  ctx.beginPath();
  ctx.rect(LEFT,0,RIGHT-LEFT,H);
  ctx.clip();
  ctx.translate(0,-camera);
- paintRails();
+ for(const rail of world.rails)glassRail(rail.x1,rail.y1,rail.x2,rail.y2,rail.thickness);
  if(mode==='ready'||mode==='countdown'){
   const gate=world.gate;
   glassRail(gate.x1,gate.y1,gate.x2,gate.y2,gate.thickness);
  }
  for(const rotor of P.movingSegments(world)){
   glassRail(rotor.x1,rotor.y1,rotor.x2,rotor.y2,rotor.thickness);
-  pin(rotor.cx,rotor.cy,5);
+  if(rotor.type!=='cross')pin(rotor.cx,rotor.cy,5);
+ }
+ for(const wheel of world.rotors){
+  if(wheel.type==='cross')pin(wheel.x,wheel.y,13);
  }
  for(const bumper of world.bumpers){
   pin(bumper.x,bumper.y,bumper.r,clamp(1-(world.time-bumper.flash)/.23,0,1));
@@ -299,6 +265,6 @@ function resize(){const rect=canvas.getBoundingClientRect(),d=Math.min(devicePix
 function draw(){resize();ctx.setTransform(canvas.width/W,0,0,canvas.height/H,COURSE_OFFSET*canvas.width/W,0);clearScene();if(!world){text('LOADING MARBLES',255,440,25);return;}if(mode==='results')podium();else{course();if(mode==='ready'||mode==='countdown')ready();if(mode==='countdown')countdownArt();if(mode==='racing'&&goTime<.65)goArt();}}
 function frame(now){const delta=lastFrame?Math.min((now-lastFrame)/1000,.05):0;lastFrame=now;accumulator+=delta;while(accumulator>=P.DT){update(P.DT);accumulator-=P.DT;}draw();if(new URLSearchParams(location.search).has('qa'))canvas.dataset.race=JSON.stringify(window.TRUNKZ_DEBUG.state());requestAnimationFrame(frame);}
 $('start').addEventListener('click',start);document.addEventListener('visibilitychange',()=>{lastFrame=0;accumulator=0;});
-window.TRUNKZ_DEBUG={state:()=>({version:21,mode,seed:world?.seed,family:world?.family,raceNumber,chosen,time:world?.time,podiumTime:world?.podiumTime,allFinishedAt:world?.allFinishedAt,springHits:world?.springHits,gatePresent:mode==='ready'||mode==='countdown',countdown,numberBottom:228+78*1.08/2,marbleTop:world?Math.min(...world.marbles.map(p=>p.y-p.r)):null,catchY:CATCH,camera,leadChanges:world?.leadChanges,contacts:world?.contacts,pairContacts:world?.pairContacts,results:world?.finishers.map(p=>p.name),crossings:world?.crossings,positions:world?.marbles.map(p=>({name:p.name,x:p.x,y:p.y,angle:p.angle,contacts:p.contacts,pegHits:p.pegHits,finished:p.finished}))})};
+window.TRUNKZ_DEBUG={state:()=>({version:22,mode,seed:world?.seed,family:world?.family,raceNumber,chosen,time:world?.time,podiumTime:world?.podiumTime,allFinishedAt:world?.allFinishedAt,springHits:world?.springHits,gatePresent:mode==='ready'||mode==='countdown',countdown,numberBottom:228+78*1.08/2,marbleTop:world?Math.min(...world.marbles.map(p=>p.y-p.r)):null,catchY:CATCH,camera,leadChanges:world?.leadChanges,contacts:world?.contacts,pairContacts:world?.pairContacts,results:world?.finishers.map(p=>p.name),crossings:world?.crossings,positions:world?.marbles.map(p=>({name:p.name,x:p.x,y:p.y,angle:p.angle,contacts:p.contacts,pegHits:p.pegHits,finished:p.finished}))})};
 draw();Promise.all(sprites.map(im=>im.decode())).then(()=>{newRace();requestAnimationFrame(frame);}).catch(()=>{status('Could not load the marble artwork. Please reopen the app online.');$('start').disabled=true;$('start').textContent='REOPEN TO LOAD';});
 })();

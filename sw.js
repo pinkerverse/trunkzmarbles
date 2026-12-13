@@ -1,5 +1,5 @@
 'use strict';
-const VERSION=21;
+const VERSION=22;
 const CACHE=`trunkz-marbles-v${VERSION}`;
 const ROOT=new URL('./',self.location.href);
 const SHELL=new URL(`./index.html?v=${VERSION}`,ROOT).href;

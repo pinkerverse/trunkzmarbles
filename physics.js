@@ -79,37 +79,26 @@ function create(seed,family){
    funnel(255,2480,100,85);largePins(2640);
   }
  };
- const crossWheel=()=>rotor(255,190,314,-1.25,'cross');
- const windingChute=()=>{
-  const direction=random()<.5?-1:1;
-  for(const side of [-1,1]){
-   const wall=side<0?LEFT:RIGHT;
-   const mouth=255+side*55;
-   let x=wall,y=0;
-   // Ease the flared inlet into the same vertical tangent as the chute.
-   for(let i=1;i<=12;i++){
-    const t=i/12;
-    const nextX=mouth+(wall-mouth)*(1-t)**2;
-    const nextY=145*t;
-    line(x,y,nextX,nextY,'chute');
-    x=nextX;y=nextY;
-   }
-   for(let i=1;i<=28;i++){
-    const t=i/28;
-    const phase=t*t*(3-2*t);
-    const nextX=mouth+direction*47*Math.sin(2*Math.PI*phase);
-    const nextY=145+320*t;
-    line(x,y,nextX,nextY,'chute');
-    x=nextX;y=nextY;
-   }
-  }
+ const crossWheel=()=>{
+  rotor(255,195,354,-1.25,'cross');
+  rotors[rotors.length-1].thickness=14;
+ };
+ const splitDrop=()=>{
+  const mirror=random()<.5;
+  const x=value=>mirror?LEFT+RIGHT-value:value;
+  // Feed the splitter, then let the two lanes return at different heights.
+  funnel(255,0,132,72);
+  line(255,165,148,238,'splitter');
+  line(255,165,362,238,'splitter');
+  line(x(LEFT),290,x(180),357);
+  line(x(RIGHT),338,x(324),415);
  };
  // Shuffle complete sections so their internal clearances stay intact.
  const sections=[
   {build:upperSection,origin:735,height:925},
   {build:lowerSection,origin:1690,height:1200},
   {build:crossWheel,origin:0,height:390},
-  {build:windingChute,origin:0,height:540}
+  {build:splitDrop,origin:0,height:540}
  ];
  for(let i=sections.length-1;i>0;i--){
   const j=Math.floor(random()*(i+1));
@@ -127,8 +116,11 @@ function create(seed,family){
  line(127,3900,RIGHT,3790);
  pins(4120,true,2);
  funnel(255,4370,100,78);
- [80,150,220,290,360,430].forEach(x=>peg(x,480));
- [115,185,255,325,395].forEach(x=>peg(x,560));
+ // Guide the outside lanes inward and keep a marble-width escape by each wall.
+ line(LEFT,382,99,419,'guide');
+ line(RIGHT,382,411,419,'guide');
+ [111,183,255,327,399].forEach(x=>peg(x,480));
+ [147,219,291,363].forEach(x=>peg(x,560));
  const catchRail={x1:LEFT,y1:CATCH,x2:RIGHT,y2:CATCH,thickness:12,kind:'catch'};rails.push(catchRail);
  for(let i=6;i>0;i--){const j=Math.floor(random()*(i+1));[places[i],places[j]]=[places[j],places[i]];}
  // A shared sideways drift varies the first contact without giving one slot a head start.
