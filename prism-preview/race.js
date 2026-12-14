@@ -1,6 +1,6 @@
 (function(root){
 'use strict';
-const END=104, HALF=3.6, BALL=.34, STEP=1/120;
+const END=104, RUNOUT=11, HALF=3.6, BALL=.34, STEP=1/120;
 const names=['Sunny','Pink','Blue','Lilac','Red','Orange','Mint'];
 const colors=['#ffd575','#f37ed0','#7ed7fe','#b49aff','#ff6e84','#fa9d5e','#78deae'];
 const pins=[
@@ -41,15 +41,21 @@ function create(seed){
   roll:0,sideRoll:0,lastImpact:-Infinity
  }));
  return {
-  marbles,time:0,results:[],leaderChanges:0,leader:null,
+  marbles,time:0,results:[],podiumAt:null,leaderChanges:0,leader:null
  };
 }
-function step(w,dt=STEP){
- if(w.results.length>=3)return;
+function step(w,dt=STEP,coast=false){
+ if(w.podiumAt!==null&&!coast)return;
  w.time+=dt;
  const crossed=[];
  for(const m of w.marbles){
-  if(m.finished)continue;
+  if(m.finished){
+   const before=m.s;
+   m.s=Math.min(END+RUNOUT-.7,m.s+m.v*dt);
+   m.v*=Math.exp(-1.08*dt);
+   m.roll+=(m.s-before)/BALL*.42;
+   continue;
+  }
   const prev=m.s,previousX=m.x;
   const slope=(trackY(m.s-.2)-trackY(m.s+.2))/.4;
   m.v=clamp(m.v+(m.drive+slope*5.1-m.v*.31)*dt,1.4,11);
@@ -76,7 +82,12 @@ function step(w,dt=STEP){
   // Tie the visual roll to travel, with a slower turn rate so the face stays legible.
   m.roll+=(m.s-prev)/BALL*.42;
   m.sideRoll+=(m.x-previousX)/BALL*.62;
-  if(m.s>=END){m.finished=true;m.s=END+(m.s-END)*.5;crossed.push({m,at:(END-prev)/(m.v*dt)});}
+  if(m.s>=END){
+   const at=clamp((END-prev)/(m.s-prev),0,1);
+   m.finished=true;
+   m.finishAt=w.time-dt+at*dt;
+   crossed.push({m,at});
+  }
  }
  for(let i=0;i<7;i++)for(let j=i+1;j<7;j++){
   const a=w.marbles[i],b=w.marbles[j];if(a.finished||b.finished)continue;
@@ -90,11 +101,12 @@ function step(w,dt=STEP){
  }
  for(const m of w.marbles)m.x=clamp(m.x,-HALF+BALL,HALF-BALL);
  crossed.sort((a,b)=>a.at-b.at);for(const {m} of crossed)w.results.push(m);
+ if(w.podiumAt===null&&w.results.length>=3)w.podiumAt=w.results[2].finishAt;
  const lead=w.results[0]||w.marbles.reduce((a,b)=>a.s>b.s?a:b);
  if(w.leader!==null&&w.leader!==lead.id)w.leaderChanges++;
  w.leader=lead.id;
 }
-const api={END,HALF,BALL,STEP,names,colors,pins,gates,point,gateX,bumpHeight,create,step};
+const api={END,RUNOUT,HALF,BALL,STEP,names,colors,pins,gates,point,gateX,bumpHeight,create,step};
 if(typeof module!=='undefined')module.exports=api;
 else root.PrismRace=api;
 })(typeof window==='undefined'?globalThis:window);

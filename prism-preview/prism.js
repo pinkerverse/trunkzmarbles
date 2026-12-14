@@ -36,7 +36,7 @@ gl.attachShader(program,shader(gl.VERTEX_SHADER,`
  attribute vec2 aTrack;
  uniform vec2 uGateCenters;
  uniform vec3 uEye,uRight,uUp,uAhead,uOffset;
- uniform float uAspect,uScale;
+ uniform float uAspect,uScale,uPixelRatio;
  varying vec3 vPos,vNormal,vColor;
  varying float vDepth,vDistance,vRelief;
  vec3 mound(vec2 center,vec2 radius,float height){
@@ -57,6 +57,7 @@ gl.attachShader(program,shader(gl.VERTEX_SHADER,`
   vec3 view=vec3(dot(d,uRight),dot(d,uUp),dot(d,uAhead));
   vDepth=view.z;vDistance=aTrack.y;
   gl_Position=vec4(view.x*1.28/uAspect,view.y*1.28,view.z*1.001-.14,view.z);
+  gl_PointSize=clamp(43./max(view.z,1.),1.3,6.5)*uPixelRatio;
  }
 `));
 gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
@@ -68,6 +69,12 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
  varying vec3 vPos,vNormal,vColor;
  varying float vDepth,vDistance,vRelief;
  void main(){
+  if(uMaterial<-.5){
+   float r=length(gl_PointCoord-.5)*2.;
+   float glow=1.-smoothstep(.15,1.,r);
+   gl_FragColor=vec4(vColor,glow*clamp(max(vColor.r,max(vColor.g,vColor.b)),0.,1.));
+   return;
+  }
   vec3 n=normalize(vNormal);
   vec3 light=normalize(vec3(-.45,.88,-.35));
   vec3 eye=normalize(uEye-vPos);
@@ -105,7 +112,7 @@ gl.linkProgram(program);
 if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
 gl.useProgram(program);
 const attrs=['aPos','aNormal','aColor','aTrack'].map(name=>gl.getAttribLocation(program,name));
-const uniforms=Object.fromEntries(['Eye','Right','Up','Ahead','Offset','Aspect','Scale','Tint','Image','Material','Alpha','Roll','GateCenters'].map(name=>[name,gl.getUniformLocation(program,'u'+name)]));
+const uniforms=Object.fromEntries(['Eye','Right','Up','Ahead','Offset','Aspect','Scale','PixelRatio','Tint','Image','Material','Alpha','Roll','GateCenters'].map(name=>[name,gl.getUniformLocation(program,'u'+name)]));
 attrs.forEach(loc=>gl.enableVertexAttribArray(loc));
 gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
 gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
@@ -122,12 +129,12 @@ function mesh(vertices){
  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
  return {buffer,count:vertices.length/11};
 }
-function draw(m,offset=[0,0,0],scale=1,material=0,alpha=1,tint=white){
+function draw(m,offset=[0,0,0],scale=1,material=0,alpha=1,tint=white,primitive=gl.TRIANGLES){
  gl.bindBuffer(gl.ARRAY_BUFFER,m.buffer);
  attrs.forEach((loc,i)=>gl.vertexAttribPointer(loc,i===3?2:3,gl.FLOAT,false,44,i*12));
  gl.uniform3fv(uniforms.Offset,offset);gl.uniform1f(uniforms.Scale,scale);
  gl.uniform1f(uniforms.Material,material);gl.uniform1f(uniforms.Alpha,alpha);
- gl.uniform3fv(uniforms.Tint,tint);gl.drawArrays(gl.TRIANGLES,0,m.count);
+ gl.uniform3fv(uniforms.Tint,tint);gl.drawArrays(primitive,0,m.count);
 }
 function strip(list,start,end,left,right,height,colorAt){
  for(let s=start;s<end;s+=.35){
@@ -138,8 +145,8 @@ function strip(list,start,end,left,right,height,colorAt){
 const deck=[],wallFaces=[],wallCaps=[],details=[];
 const half=P.HALF;
 const bumps=[...P.pins,...P.gates];
-for(let s=-6;s<P.END+6;s+=.24){
- const next=Math.min(s+.24,P.END+6),p=P.point;
+for(let s=-6;s<P.END+P.RUNOUT;s+=.24){
+ const next=Math.min(s+.24,P.END+P.RUNOUT),p=P.point;
  // Subdivide across the track only where the surface can be raised.
  const columns=bumps.some(b=>s<b.s+b.length&&next>b.s-b.length)?32:1;
  const light=.62+.055*Math.sin(s*.47);
@@ -151,8 +158,8 @@ for(let s=-6;s<P.END+6;s+=.24){
  }
 }
 for(const side of [-1,1]){
- for(let s=-6;s<P.END+6;s+=.35){
-  const p=P.point,inner=side*half,outer=inner+side*.19,next=Math.min(s+.35,P.END+6);
+ for(let s=-6;s<P.END+P.RUNOUT;s+=.35){
+  const p=P.point,inner=side*half,outer=inner+side*.19,next=Math.min(s+.35,P.END+P.RUNOUT);
   const h=.48;
   quad(deck,[p(s,outer,0),p(next,outer,0),p(next,outer,-.28),p(s,outer,-.28)],[side,.1,0],[.52,.55,.63]);
   quad(wallFaces,[p(s,inner,0),p(next,inner,0),p(next,inner,h),p(s,inner,h)],[-side,0,0],[.67,.75,.84]);
@@ -180,6 +187,45 @@ function sphere(){
  return mesh(v);
 }
 const orb=sphere();
+const sparks={buffer:gl.createBuffer(),count:0};
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const celebrationSeconds=reducedMotion?.8:1.65;
+
+function burst(vertices,origin,elapsed,color,phase){
+ if(elapsed<0||elapsed>1.4)return;
+ const life=1-elapsed/1.4;
+ for(let i=0;i<42;i++){
+  const angle=i*2.399963+phase;
+  const y=-1+2*(i+.5)/42,across=Math.sqrt(1-y*y);
+  const speed=2.15+(i%7)*.18;
+  const reach=speed*(1-Math.exp(-elapsed*2.4));
+  const point=[
+   origin[0]+Math.cos(angle)*across*reach,
+   origin[1]+y*reach-1.05*elapsed*elapsed,
+   origin[2]+Math.sin(angle)*across*reach
+  ];
+  const sparkColor=interpolate(color,white,i%5===0?.71:.18).map(c=>c*life);
+  vertex(vertices,point,up,sparkColor);
+ }
+}
+
+function fireworks(){
+ if(reducedMotion||!world.results.length)return;
+ const vertices=[];
+ for(const [place,marble] of world.results.slice(0,3).entries()){
+  const elapsed=world.time-marble.finishAt;
+  const side=place%2===0?-1:1;
+  burst(vertices,P.point(P.END+2+place*.7,side*2.5,3.25+place*.43),elapsed,tint[marble.id],place);
+  if(place===2)burst(vertices,P.point(P.END+4,2.3,4.15),elapsed-.27,[.78,.83,1],2.1);
+ }
+ if(!vertices.length)return;
+ gl.bindBuffer(gl.ARRAY_BUFFER,sparks.buffer);
+ gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.DYNAMIC_DRAW);
+ sparks.count=vertices.length/11;
+ gl.depthMask(false);
+ draw(sparks,[0,0,0],1,-1,1,white,gl.POINTS);
+ gl.depthMask(true);
+}
 const art=P.names.map(n=>'../assets/marble-'+n.toLowerCase()+'.svg');
 const tint=P.colors.map(c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255));
 const images=art.map((src,i)=>{
@@ -228,7 +274,7 @@ function update(dt){
   if(timer<=0)modeIs('racing');
  }else if(mode==='racing'){
   accumulator+=dt;
-  while(accumulator>=P.STEP){P.step(world);accumulator-=P.STEP;}
+  while(accumulator>=P.STEP){P.step(world,P.STEP,true);accumulator-=P.STEP;}
   const leader=world.marbles.find(p=>p.id===world.leader)||world.marbles[0];
   const sorted=world.marbles.slice().sort((a,b)=>b.s-a.s);
   const pack=sorted.slice(0,3);
@@ -240,7 +286,7 @@ function update(dt){
   $('leader').textContent=P.names[leader.id].toUpperCase()+(leader.finished?' FINISHED':' LEADS');
   $('leaderDot').style.background=P.colors[leader.id];
   $('progress').style.width=clamp(leader.s/P.END*100,0,100)+'%';
-  if(world.results.length>=3)results();
+  if(world.podiumAt!==null&&world.time-world.podiumAt>=celebrationSeconds)results();
  }
 }
 function render(){
@@ -251,7 +297,7 @@ function render(){
  const ahead=unit(sub(aim,camera)),right=unit(cross(ahead,up)),vertical=unit(cross(right,ahead));
  gl.uniform3fv(uniforms.Eye,camera);gl.uniform3fv(uniforms.Ahead,ahead);
  gl.uniform3fv(uniforms.Right,right);gl.uniform3fv(uniforms.Up,vertical);
- gl.uniform1f(uniforms.Aspect,width/height);
+ gl.uniform1f(uniforms.Aspect,width/height);gl.uniform1f(uniforms.PixelRatio,d);
  gl.uniform2f(uniforms.GateCenters,...P.gates.map(g=>P.gateX(g,world.time)));
  draw(trackMesh,[0,0,0],1,.25,.83);
  draw(detailMesh);
@@ -273,6 +319,7 @@ function render(){
  draw(wallMesh,[0,0,0],1,1,.28);
  draw(railMesh,[0,0,0],1,1,.83);
  gl.depthMask(true);
+ if(mode==='racing')fireworks();
 }
 function tick(now){
  const dt=last?Math.min(.08,(now-last)/1000):0;last=now;
