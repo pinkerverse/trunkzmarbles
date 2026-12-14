@@ -1,13 +1,13 @@
 {
   "name":"TRUNKZ Marbles",
   "short_name":"TRUNKZ",
-  "description":"Pick a marble and race across ten black and white marble runs",
+  "description":"Pick a marble and race across ten frosted glass marble runs",
   "start_url":"./index.html",
   "scope":"./",
   "display":"standalone",
   "orientation":"portrait",
-  "background_color":"#ffffff",
-  "theme_color":"#ffffff",
+  "background_color":"#08090d",
+  "theme_color":"#08090d",
   "icons":[
     {"src":"./assets/pink-marble-icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
     {"src":"./assets/pink-marble-icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
