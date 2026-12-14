@@ -1,28 +1,54 @@
 (function(root){
 'use strict';
-const END=104, RUNOUT=11, HALF=3.6, BALL=.34, STEP=1/120;
+const END=312, RUNOUT=11, HALF=3.6, BALL=.34, STEP=1/120;
 const names=['Sunny','Pink','Blue','Lilac','Red','Orange','Mint'];
 const colors=['#ffd575','#f37ed0','#7ed7fe','#b49aff','#ff6e84','#fa9d5e','#78deae'];
 const pins=[
  {s:29,x:-1.6},{s:31,x:1.35},{s:33,x:-.3},
- {s:66,x:1.65},{s:68,x:-1.4},{s:70,x:.4}
+ {s:66,x:1.65},{s:68,x:-1.4},{s:70,x:.4},
+ {s:143,x:.9},{s:146,x:-1.48},{s:150,x:.12},
+ {s:213,x:-.92},{s:216,x:1.4},{s:219,x:-.4},
+ {s:282,x:1.1},{s:284.8,x:-1.4},{s:287,x:.5}
 ].map(pin=>({...pin,width:.9,length:1.19,height:.46}));
 const gates=[{s:43,phase:.5},{s:79,phase:3}]
  .map(gate=>({...gate,width:1.38,length:1.35,height:.44}));
-const vortex={s:55.7,entry:50.3,lip:60.6,exit:63.55,width:3.45,length:5.2,depth:1.16,hole:.72,drop:2.23};
+const vortex={s:55.7,entry:51.3,lip:60.6,exit:63.55,width:3.42,length:4.15,depth:1.4,hole:.72,drop:2.23};
 const boosts=[
  {start:22.1,end:25.1,x:1.32,half:1.25},
- {start:88.5,end:91.8,x:-1.32,half:1.25}
+ {start:88.5,end:91.8,x:-1.32,half:1.25},
+ {start:111,end:114.5,x:1.25,half:1.25},
+ {start:173,end:176.5,x:-1.12,half:1.55},
+ {start:241,end:245,x:.7,half:1.45},
+ {start:294,end:297.6,x:1.28,half:1.25}
+];
+const jumps=[
+ {takeoff:119,land:126.2,ramp:4.1,lift:.93,arc:1.05},
+ {takeoff:187,land:195.8,ramp:4.9,lift:1.18,arc:1.46},
+ {takeoff:257,land:264.6,ramp:4.4,lift:.99,arc:1.24}
 ];
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
 const mix=(a,b,t)=>a+(b-a)*t;
-const trackX=s=>4.1*Math.sin(s*.066)-3.1*Math.sin(s*.128);
+function trackX(s){
+ const extra=Math.max(0,s-102);
+ const blend=1-Math.exp(-extra*.052);
+ return 4.1*Math.sin(s*.066)-3.1*Math.sin(s*.128)+blend*(3.1*Math.sin(extra*.094)+2.5*Math.sin(extra*.039));
+}
 function lowerDeck(s){
  if(s<vortex.lip)return 0;
  const progress=clamp((s-vortex.lip)/17,0,1);
  return vortex.drop*(1-progress*progress*(3-2*progress));
 }
-const trackY=s=>-s*.15-3.3*(1-Math.exp(-Math.max(s,0)*.092))+1.0*Math.sin(s*.105)-lowerDeck(s);
+function trackY(s){
+ const extra=Math.max(0,s-100);
+ let y=-s*.15-3.3*(1-Math.exp(-Math.max(s,0)*.092))+Math.sin(s*.105)-lowerDeck(s);
+ y+=(1-Math.exp(-extra*.08))*1.25*Math.sin(extra*.13);
+ for(const jump of jumps){
+  if(s>=jump.takeoff-jump.ramp&&s<=jump.takeoff){
+   y+=jump.lift*((s-jump.takeoff+jump.ramp)/jump.ramp)**2;
+  }
+ }
+ return y;
+}
 const bank=s=>.24*Math.sin(s*.095-1.2);
 function point(s,x=0,h=0){
  const heading=Math.atan2(trackX(s+.08)-trackX(s-.08),.16);
@@ -44,7 +70,7 @@ function bumpHeight(s,x,time){
 function enterVortex(w,m){
  const x=m.x,s=m.s;
  const spin=clamp(m.vx*.4,-.44,.44);
- const inward=1.75+Math.abs(x)*.26+spin;
+ const inward=1.97+Math.abs(x)*.25+spin;
  if(w.time>=w.collectUntil)w.collectUntil=w.time+.68;
  m.orbit={x,s,arrival:w.time,start:w.collectUntil+.32,
   duration:inward,angle:-Math.PI/2+clamp(x/3,-1,1)*.8,side:Math.sign(x)||1};
@@ -65,8 +91,9 @@ function vortexPose(m,time){
  const elapsed=time-o.arrival;
  const join=clamp(elapsed/.32,0,1);
  const inward=clamp((time-o.start)/o.duration,0,1);
- const angle=o.angle+elapsed*2.05+inward*1.3;
- const radius=.84*(1-inward**2.2);
+ // Wider, slower orbits tighten and turn faster on the approach to the drain.
+ const angle=o.angle+elapsed*1.72+2.35*inward**1.8;
+ const radius=.91*(1-inward**1.9);
  return {
   x:mix(o.x,Math.cos(angle)*vortex.width*radius,join),
   s:mix(o.s,vortex.s+Math.sin(angle)*vortex.length*radius,join)
@@ -85,6 +112,27 @@ function moveThroughVortex(w,m,dt){
  w.vortexExits.push(m.id);
 }
 
+function jumpPosition(m){
+ const {jump,startX,apex}=m.flight;
+ const t=clamp((m.s-jump.takeoff)/(jump.land-jump.takeoff),0,1);
+ const launch=point(jump.takeoff,startX,BALL);
+ const landing=point(jump.land,m.x,BALL);
+ const position=launch.map((value,i)=>mix(value,landing[i],t));
+ position[1]+=4*apex*t*(1-t);
+ return position;
+}
+function advanceJump(w,m,dt){
+ const oldS=m.s;
+ m.s=Math.min(m.flight.jump.land,m.s+m.v*dt);
+ m.x=clamp(m.x+m.vx*dt*.55,-HALF+BALL,HALF-BALL);
+ m.roll+=(m.s-oldS)/BALL*.29;
+ if(m.s<m.flight.jump.land)return;
+ m.flight=null;
+ m.jumpsLanded++;
+ m.lastImpact=w.time;
+ m.v*=.94;
+}
+
 function create(seed){
  function random(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;}
  const order=names.map((_,i)=>i);
@@ -92,7 +140,7 @@ function create(seed){
  const marbles=order.map((id,lane)=>({
   id,x:(lane-3)*.86,s:1,v:0,vx:(random()-.5)*.75,
   drive:mix(2.65,3.12,random()),lastPin:-1,lastGate:-1,finished:false,
-  roll:0,sideRoll:0,lastImpact:-Infinity,boostUntil:0,boostsUsed:0,orbit:null,inVortexDone:false
+  roll:0,sideRoll:0,lastImpact:-Infinity,boostUntil:0,boostsUsed:0,orbit:null,inVortexDone:false,flight:null,jumpsLanded:0
  }));
  return {
   marbles,time:0,results:[],podiumAt:null,leaderChanges:0,leader:null,
@@ -122,6 +170,7 @@ function step(w,dt=STEP,coast=false){
    continue;
   }
   if(m.orbit){moveThroughVortex(w,m,dt);continue;}
+  if(m.flight){advanceJump(w,m,dt);continue;}
   const prev=m.s,previousX=m.x;
   const slope=(trackY(m.s-.2)-trackY(m.s+.2))/.4;
   const boosted=w.time<m.boostUntil;
@@ -129,6 +178,12 @@ function step(w,dt=STEP,coast=false){
   m.vx+=(Math.sin(bank(m.s))*-4.4-m.vx*.75)*dt;
   m.x+=m.vx*dt;
   m.s+=m.v*dt;
+  const jump=jumps[m.jumpsLanded];
+  if(jump&&m.s>=jump.takeoff){
+   m.s=jump.takeoff;
+   m.flight={jump,startX:m.x,apex:jump.arc*clamp(m.v/9.1,.73,1.23)};
+   continue;
+  }
   if(!m.inVortexDone&&prev<vortex.entry&&m.s>=vortex.entry){
    enterVortex(w,m);
    continue;
@@ -168,7 +223,7 @@ function step(w,dt=STEP,coast=false){
   }
  }
  for(let i=0;i<7;i++)for(let j=i+1;j<7;j++){
-  const a=w.marbles[i],b=w.marbles[j];if(a.finished||b.finished||a.orbit||b.orbit)continue;
+  const a=w.marbles[i],b=w.marbles[j];if(a.finished||b.finished||a.orbit||b.orbit||a.flight||b.flight)continue;
   const dx=b.x-a.x,dz=b.s-a.s,d=Math.hypot(dx,dz);
   if(d<.001||d>=BALL*2)continue;
   const nx=dx/d,nz=dz/d;
@@ -177,14 +232,21 @@ function step(w,dt=STEP,coast=false){
   const rel=(b.vx-a.vx)*nx+(b.v-a.v)*nz;
   if(rel<0){const impulse=-.58*rel;a.vx-=nx*impulse;b.vx+=nx*impulse;a.v-=nz*impulse;b.v+=nz*impulse;}
  }
- for(const m of w.marbles)m.x=clamp(m.x,-HALF+BALL,HALF-BALL);
+ for(const m of w.marbles){
+  m.x=clamp(m.x,-HALF+BALL,HALF-BALL);
+  const nextJump=jumps[m.jumpsLanded];
+  if(!m.flight){
+   if(nextJump)m.s=Math.min(m.s,nextJump.takeoff);
+   if(m.jumpsLanded)m.s=Math.max(m.s,jumps[m.jumpsLanded-1].land);
+  }
+ }
  crossed.sort((a,b)=>a.at-b.at);for(const {m} of crossed)w.results.push(m);
  if(w.podiumAt===null&&w.results.length>=3)w.podiumAt=w.results[2].finishAt;
  const lead=w.results[0]||w.marbles.reduce((a,b)=>a.s>b.s?a:b);
  if(w.leader!==null&&w.leader!==lead.id)w.leaderChanges++;
  w.leader=lead.id;
 }
-const api={END,RUNOUT,HALF,BALL,STEP,names,colors,pins,gates,vortex,boosts,point,gateX,bumpHeight,vortexPose,create,step};
+const api={END,RUNOUT,HALF,BALL,STEP,names,colors,pins,gates,vortex,boosts,jumps,point,gateX,bumpHeight,vortexPose,jumpPosition,create,step};
 if(typeof module!=='undefined')module.exports=api;
 else root.PrismRace=api;
 })(typeof window==='undefined'?globalThis:window);

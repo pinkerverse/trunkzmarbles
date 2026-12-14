@@ -82,6 +82,7 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
   float diffuse=max(0.,dot(n,light));
   float rim=pow(1.-max(0.,dot(n,eye)),2.5);
   float shine=pow(max(0.,dot(n,normalize(light+eye))),30.);
+  float opacity=uAlpha;
   vec3 rgb=vColor*(.54+.42*diffuse)+vec3(.14,.15,.2)*rim+shine*.32;
   if(uMaterial>1.5){
    vec3 local=vec3(dot(n,uRight),dot(n,uUp),dot(n,normalize(cross(uRight,uUp))));
@@ -104,18 +105,27 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
    float inlay=1.-smoothstep(.07,.38,abs(vRelief));
    vec2 bowl=vec2(vLane/${glNumber(P.vortex.width)},(vDistance-${glNumber(P.vortex.s)})/${glNumber(P.vortex.length)});
    float radius=length(bowl);
+   opacity=mix(opacity,1.,1.-smoothstep(.75,1.09,radius));
+   // A clear channel in the frosted top reveals the marbles on the chute underneath.
+   float channelWidth=1.-smoothstep(.78,1.46,abs(vLane));
+   float channelLength=smoothstep(${glNumber(P.vortex.s-1.25)},${glNumber(P.vortex.s-.28)},vDistance);
+   float windowMask=channelWidth*channelLength*(1.-step(${glNumber(P.vortex.lip)},vDistance));
+   opacity=mix(opacity,.39,windowMask);
    float holeDistance=length(vec2(vLane,vDistance-${glNumber(P.vortex.s)}));
    if(holeDistance<${glNumber(P.vortex.hole)})discard;
-   float groove=(1.-smoothstep(.018,.04,abs(fract(radius*4.5)-.5)))*(1.-smoothstep(.84,.96,radius));
-   rgb=mix(rgb,rgb*vec3(.67,.79,.95)+groove*.12,(1.-smoothstep(.49,1.,radius))*.68);
-   rgb+=vec3(.22,.36,.57)*(1.-smoothstep(.02,.04,abs(radius-.92)))*.33;
+   float angle=atan(bowl.y,bowl.x);
+   float sweep=.5+.5*cos(2.*angle+radius*12.);
+   float polish=sweep*sweep*(1.-smoothstep(.78,.99,radius));
+   float basin=1.-smoothstep(.19,1.,radius);
+   rgb=mix(rgb,rgb*vec3(.54,.64,.76),basin*.75);
+   rgb+=vec3(.62,.70,.83)*polish*.078;
    float polishedRim=1.-smoothstep(${glNumber(P.vortex.hole+.075)},${glNumber(P.vortex.hole+.17)},holeDistance);
-   rgb=mix(rgb,vec3(.72,.79,.86),polishedRim*.63);
+   rgb=mix(rgb,vec3(.55,.61,.69),polishedRim*.43);
    rgb+=vec3(.91,1.,1.13)*(satin+detail*inlay*(stripe*.077+fine*.035));
    rgb=mix(rgb,rgb*vec3(.90,.96,1.07)+shine*.21,smoothstep(0.,.35,vRelief));
   }
   float haze=smoothstep(27.,78.,vDepth);
-  gl_FragColor=vec4(mix(rgb,vec3(.021,.020,.034),haze),uAlpha*(1.-haze*.35));
+  gl_FragColor=vec4(mix(rgb,vec3(.021,.020,.034),haze),opacity*(1.-haze*.35));
  }
 `));
 gl.linkProgram(program);
@@ -156,7 +166,13 @@ const deck=[],wallFaces=[],wallCaps=[],details=[];
 const half=P.HALF;
 const bumps=[...P.pins,...P.gates,P.vortex];
 const upperEnd=P.vortex.lip-.012;
-const spans=[[-6,upperEnd],[P.vortex.lip,P.END+P.RUNOUT]];
+const spans=[[-6,upperEnd]];
+let spanStart=P.vortex.lip;
+for(const jump of P.jumps){
+ spans.push([spanStart,jump.takeoff]);
+ spanStart=jump.land;
+}
+spans.push([spanStart,P.END+P.RUNOUT]);
 for(const [start,end] of spans)for(let s=start;s<end;s+=.24){
  const next=Math.min(s+.24,end),p=P.point;
  // Subdivide across the track only where the surface can be raised.
@@ -181,12 +197,28 @@ for(const side of [-1,1]){
  for(const [start,end] of spans)strip(details,Math.max(8,start),Math.min(P.END-3,end),side*3.43,side*3.46,.01,()=>[.81,.8,.88]);
 }
 for(let s=5;s<P.END;s+=5){
+ if(!spans.some(([from,to])=>s>=from&&s+.12<to))continue;
  for(const x of [-3.46,3.32])quad(details,[P.point(s,x,.017),P.point(s,x+.13,.017),P.point(s+.12,x+.13,.017),P.point(s+.12,x,.017)],up,[1,.96,1]);
 }
 for(let j=0;j<2;j++)for(let i=0;i<14;i++){
  const left=-half+i*half/7,right=left+half/7,s=P.END+j*.36;
  quad(details,[P.point(s,left,.026),P.point(s,right,.026),P.point(s+.36,right,.026),P.point(s+.36,left,.026)],up,(i+j)%2?[.14,.12,.23]:[.98,.97,1]);
 }
+function jumpTrim(){
+ const trim=[];
+ for(const jump of P.jumps){
+  // The satin lip and landing seam give the open gap a visible edge from the chase camera.
+  const start=jump.takeoff-.24,end=jump.takeoff;
+  strip(trim,start,end,-half,half,.021,()=>[.91,.92,.97]);
+  strip(trim,jump.land,jump.land+.24,-half,half,.021,()=>[.76,.81,.88]);
+  const p=P.point;
+  for(const s of [jump.takeoff,jump.land]){
+   quad(trim,[p(s,-half,0),p(s,half,0),p(s,half,-.28),p(s,-half,-.28)],[0,0,1],[.53,.61,.73]);
+  }
+ }
+ return mesh(trim);
+}
+
 function boostGeometry(){
  const base=[],arrows=[];
  for(const pad of P.boosts){
@@ -222,7 +254,7 @@ function drainGeometry(){
  const spanAt=s=>mix(.8,P.HALF,clamp((s-v.s)/(upperEnd-v.s),0,1)**1.65);
  for(let s=v.s-.85;s<upperEnd;s+=.15){
   const next=Math.min(upperEnd,s+.15),a=spanAt(s),b=spanAt(next);
-  quad(chute,[floor(s,-a),floor(s,a),floor(next,b),floor(next,-b)],up,[.70,.73,.80]);
+  quad(chute,[floor(s,-a),floor(s,a),floor(next,b),floor(next,-b)],up,[.47,.53,.63]);
  }
  const cap=(x,h)=>P.point(upperEnd,x,h);
  quad(throat,[cap(-P.HALF,0),cap(P.HALF,0),cap(P.HALF,-.17),cap(-P.HALF,-.17)],[0,0,1],[.47,.53,.65]);
@@ -230,7 +262,7 @@ function drainGeometry(){
 }
 
 const trackMesh=mesh(deck),wallMesh=mesh(wallFaces),railMesh=mesh(wallCaps);
-const detailMesh=mesh(details),pads=boostGeometry(),drain=drainGeometry();
+const detailMesh=mesh(details),pads=boostGeometry(),drain=drainGeometry(),jumpEdges=jumpTrim();
 function sphere(){
  const v=[];
  const point=(i,j)=>{const a=i*Math.PI/16,b=j*Math.PI*2/24;return [Math.sin(a)*Math.cos(b),Math.cos(a),Math.sin(a)*Math.sin(b)];};
@@ -338,7 +370,7 @@ function update(dt){
   if(showBowl&&world.vortexExits.length>=2&&bowlHoldUntil===null)bowlHoldUntil=world.time+.47;
   const chaseEye=P.point(s-7.6,lateral*.40,5.25);
   const chaseAim=P.point(s+5,lateral*.28,-.45);
-  const bowlEye=P.point(P.vortex.s-7.0,0,14.1);
+  const bowlEye=P.point(P.vortex.s-6.3,0,12.6);
   const bowlAim=P.point(P.vortex.s+1.25,0,-.57);
   const blend=1-Math.exp(-dt*(showBowl?3.2:4.1));
   camera=interpolate(camera,showBowl?bowlEye:chaseEye,blend);
@@ -348,6 +380,22 @@ function update(dt){
   $('progress').style.width=clamp(leader.s/P.END*100,0,100)+'%';
   if(world.podiumAt!==null&&world.time-world.podiumAt>=celebrationSeconds)results();
  }
+}
+function paintMarble(m,trace){
+  gl.bindTexture(gl.TEXTURE_2D,images[m.id]);
+  const elapsed=world.time-m.lastImpact;
+  const hop=elapsed<.22?.055*Math.sin(Math.PI*elapsed/.22):0;
+  const height=P.BALL+(trace.surface??P.bumpHeight(trace.s,trace.x,world.time))+hop;
+  const position=m.flight?P.jumpPosition(m):P.point(trace.s,trace.x,height);
+  const readyRock=mode==='ready'&&m.id===selected?Math.sin(last*.004)*.14:0;
+  gl.uniform2f(uniforms.Roll,m.roll+readyRock,m.sideRoll);
+  draw(orb,position,P.BALL,2,1,tint[m.id]);
+  if(m.id===selected){
+   gl.depthMask(false);draw(orb,position,P.BALL+.025,1,.18);gl.depthMask(true);
+  }
+}
+function belowDeck(trace){
+ return trace.surface!==undefined&&trace.s<P.vortex.lip;
 }
 function render(){
  const d=Math.min(2,devicePixelRatio||1);
@@ -359,24 +407,18 @@ function render(){
  gl.uniform3fv(uniforms.Right,right);gl.uniform3fv(uniforms.Up,vertical);
  gl.uniform1f(uniforms.Aspect,width/height);gl.uniform1f(uniforms.PixelRatio,d);
  gl.uniform2f(uniforms.GateCenters,...P.gates.map(g=>P.gateX(g,world.time)));
+ const positions=world.marbles.map(marble=>({marble,trace:marble.orbit?P.vortexPose(marble,world.time):marble}));
  draw(drain.chute);draw(drain.throat);
+ // Composite the lower marbles first so the glass can transmit their color.
+ for(const {marble,trace} of positions){
+  if(belowDeck(trace))paintMarble(marble,trace);
+ }
  draw(trackMesh,[0,0,0],1,.25,.90);
- draw(detailMesh);
+ draw(detailMesh);draw(jumpEdges,[0,0,0],1,1);
  draw(pads.base,[0,0,0],1,1,.86);
  draw(pads.arrows,[0,0,0],1,1);
- for(const m of world.marbles){
-  gl.bindTexture(gl.TEXTURE_2D,images[m.id]);
-  const elapsed=world.time-m.lastImpact;
-  const hop=elapsed<.22?.055*Math.sin(Math.PI*elapsed/.22):0;
-  const trace=m.orbit?P.vortexPose(m,world.time):m;
-  const height=P.BALL+(trace.surface??P.bumpHeight(trace.s,trace.x,world.time))+hop;
-  const position=P.point(trace.s,trace.x,height);
-  const readyRock=mode==='ready'&&m.id===selected?Math.sin(last*.004)*.14:0;
-  gl.uniform2f(uniforms.Roll,m.roll+readyRock,m.sideRoll);
-  draw(orb,position,P.BALL,2,1,tint[m.id]);
- if(m.id===selected){
-   gl.depthMask(false);draw(orb,position,P.BALL+.025,1,.18);gl.depthMask(true);
-  }
+ for(const {marble,trace} of positions){
+  if(!belowDeck(trace))paintMarble(marble,trace);
  }
  // Translucent glass walls are layered over the marbles.
  gl.depthMask(false);
