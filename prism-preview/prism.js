@@ -27,7 +27,8 @@ function moundShader(obstacle,center){
 }
 const mounds=[
  ...P.pins.map(pin=>moundShader(pin,glNumber(pin.x))),
- ...P.gates.map((gate,index)=>moundShader(gate,index===0?'uGateCenters.x':'uGateCenters.y'))
+ ...P.gates.map((gate,index)=>moundShader(gate,index===0?'uGateCenters.x':'uGateCenters.y')),
+ moundShader({...P.vortex,height:-P.vortex.depth},'0.')
 ].join('\n');
 const program=gl.createProgram();
 gl.attachShader(program,shader(gl.VERTEX_SHADER,`
@@ -38,7 +39,7 @@ gl.attachShader(program,shader(gl.VERTEX_SHADER,`
  uniform vec3 uEye,uRight,uUp,uAhead,uOffset;
  uniform float uAspect,uScale,uPixelRatio;
  varying vec3 vPos,vNormal,vColor;
- varying float vDepth,vDistance,vRelief;
+ varying float vDepth,vDistance,vRelief,vLane;
  vec3 mound(vec2 center,vec2 radius,float height){
   vec2 q=(aTrack-center)/radius;
   float falloff=max(0.,1.-dot(q,q));
@@ -55,7 +56,7 @@ gl.attachShader(program,shader(gl.VERTEX_SHADER,`
   vColor=aColor;vRelief=relief.z;
   vec3 d=vPos-uEye;
   vec3 view=vec3(dot(d,uRight),dot(d,uUp),dot(d,uAhead));
-  vDepth=view.z;vDistance=aTrack.y;
+  vDepth=view.z;vDistance=aTrack.y;vLane=aTrack.x;
   gl_Position=vec4(view.x*1.28/uAspect,view.y*1.28,view.z*1.001-.14,view.z);
   gl_PointSize=clamp(43./max(view.z,1.),1.3,6.5)*uPixelRatio;
  }
@@ -67,7 +68,7 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
  uniform sampler2D uImage;
  uniform float uMaterial,uAlpha;
  varying vec3 vPos,vNormal,vColor;
- varying float vDepth,vDistance,vRelief;
+ varying float vDepth,vDistance,vRelief,vLane;
  void main(){
   if(uMaterial<-.5){
    float r=length(gl_PointCoord-.5)*2.;
@@ -100,7 +101,12 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
    float stripe=smoothstep(.04,.08,phase)*(1.-smoothstep(.17,.22,phase));
    float fine=smoothstep(.27,.30,phase)*(1.-smoothstep(.33,.37,phase));
    float detail=1.-smoothstep(20.,40.,vDepth);
-   float inlay=1.-smoothstep(.07,.27,vRelief);
+   float inlay=1.-smoothstep(.07,.38,abs(vRelief));
+   vec2 bowl=vec2(vLane/${glNumber(P.vortex.width)},(vDistance-${glNumber(P.vortex.s)})/${glNumber(P.vortex.length)});
+   float radius=length(bowl);
+   float groove=(1.-smoothstep(.018,.04,abs(fract(radius*4.5)-.5)))*(1.-smoothstep(.84,.96,radius));
+   rgb=mix(rgb,rgb*vec3(.67,.79,.95)+groove*.12,(1.-smoothstep(.49,1.,radius))*.68);
+   rgb+=vec3(.22,.36,.57)*(1.-smoothstep(.02,.04,abs(radius-.92)))*.33;
    rgb+=vec3(.91,1.,1.13)*(satin+detail*inlay*(stripe*.077+fine*.035));
    rgb=mix(rgb,rgb*vec3(.90,.96,1.07)+shine*.21,smoothstep(0.,.35,vRelief));
   }
@@ -144,7 +150,7 @@ function strip(list,start,end,left,right,height,colorAt){
 }
 const deck=[],wallFaces=[],wallCaps=[],details=[];
 const half=P.HALF;
-const bumps=[...P.pins,...P.gates];
+const bumps=[...P.pins,...P.gates,P.vortex];
 for(let s=-6;s<P.END+P.RUNOUT;s+=.24){
  const next=Math.min(s+.24,P.END+P.RUNOUT),p=P.point;
  // Subdivide across the track only where the surface can be raised.
@@ -175,8 +181,27 @@ for(let j=0;j<2;j++)for(let i=0;i<14;i++){
  const left=-half+i*half/7,right=left+half/7,s=P.END+j*.36;
  quad(details,[P.point(s,left,.026),P.point(s,right,.026),P.point(s+.36,right,.026),P.point(s+.36,left,.026)],up,(i+j)%2?[.14,.12,.23]:[.98,.97,1]);
 }
+function boostGeometry(){
+ const base=[],arrows=[];
+ for(const pad of P.boosts){
+  const left=pad.x-pad.half,right=pad.x+pad.half;
+  strip(base,pad.start,pad.end,left,right,.022,()=>[.17,.62,.69]);
+  for(const x of [left,right-.055]){
+   strip(arrows,pad.start,pad.end,x,x+.055,.033,()=>[.42,.98,.94]);
+  }
+  for(let row=0;row<3;row++){
+   const s=pad.start+.4+row*.83;
+   for(const side of [-1,1]){
+    const edge=pad.x+side*.89,p=P.point;
+    quad(arrows,[p(s,edge,.034),p(s+.37,pad.x,.034),p(s+.54,pad.x,.034),p(s+.16,edge,.034)],up,[.73,1,.97]);
+   }
+  }
+ }
+ return {base:mesh(base),arrows:mesh(arrows)};
+}
+
 const trackMesh=mesh(deck),wallMesh=mesh(wallFaces),railMesh=mesh(wallCaps);
-const detailMesh=mesh(details);
+const detailMesh=mesh(details),pads=boostGeometry();
 function sphere(){
  const v=[];
  const point=(i,j)=>{const a=i*Math.PI/16,b=j*Math.PI*2/24;return [Math.sin(a)*Math.cos(b),Math.cos(a),Math.sin(a)*Math.sin(b)];};
@@ -238,7 +263,7 @@ const images=art.map((src,i)=>{
  image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);};
  image.src=src;return texture;
 });
-let selected=-1,world,mode,camera,aim,timer=0,last=0,accumulator=0;
+let selected=-1,world,mode,camera,aim,timer=0,last=0,accumulator=0,bowlHoldUntil=null;
 const seed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const pickButtons=P.names.map((name,id)=>{
  const button=document.createElement('button');button.className='pick';
@@ -253,7 +278,7 @@ function modeIs(next){
  $('hud').hidden=next!=='racing';$('count').hidden=next!=='countdown';
 }
 function reset(){
- world=P.create(seed());selected=-1;timer=0;accumulator=0;
+ world=P.create(seed());selected=-1;timer=0;accumulator=0;bowlHoldUntil=null;
  pickButtons.forEach(b=>b.setAttribute('aria-pressed','false'));
  camera=P.point(-5.0,-.9,5.1);aim=P.point(8,0,-.6);
  modeIs('ready');
@@ -280,9 +305,15 @@ function update(dt){
   const pack=sorted.slice(0,3);
   const s=clamp(pack.reduce((n,m)=>n+m.s,0)/pack.length,1,P.END);
   const lateral=pack.reduce((n,m)=>n+m.x,0)/pack.length;
-  const blend=1-Math.exp(-dt*5);
-  camera=interpolate(camera,P.point(s-7.6,lateral*.40,5.25),blend);
-  aim=interpolate(aim,P.point(s+5,lateral*.28,-.45),blend);
+  const showBowl=leader.s>=P.vortex.entry-5&&(bowlHoldUntil===null||world.time<bowlHoldUntil);
+  if(showBowl&&world.vortexExits.length>=2&&bowlHoldUntil===null)bowlHoldUntil=world.time+.47;
+  const chaseEye=P.point(s-7.6,lateral*.40,5.25);
+  const chaseAim=P.point(s+5,lateral*.28,-.45);
+  const bowlEye=P.point(P.vortex.s-7.0,0,14.1);
+  const bowlAim=P.point(P.vortex.s+.5,0,-.45);
+  const blend=1-Math.exp(-dt*(showBowl?3.2:4.1));
+  camera=interpolate(camera,showBowl?bowlEye:chaseEye,blend);
+  aim=interpolate(aim,showBowl?bowlAim:chaseAim,blend);
   $('leader').textContent=P.names[leader.id].toUpperCase()+(leader.finished?' FINISHED':' LEADS');
   $('leaderDot').style.background=P.colors[leader.id];
   $('progress').style.width=clamp(leader.s/P.END*100,0,100)+'%';
@@ -301,17 +332,20 @@ function render(){
  gl.uniform2f(uniforms.GateCenters,...P.gates.map(g=>P.gateX(g,world.time)));
  draw(trackMesh,[0,0,0],1,.25,.83);
  draw(detailMesh);
+ draw(pads.base,[0,0,0],1,1,.86);
+ draw(pads.arrows,[0,0,0],1,1);
  for(const m of world.marbles){
   gl.bindTexture(gl.TEXTURE_2D,images[m.id]);
   const elapsed=world.time-m.lastImpact;
   const hop=elapsed<.22?.055*Math.sin(Math.PI*elapsed/.22):0;
-  const height=P.BALL+P.bumpHeight(m.s,m.x,world.time)+hop;
+  const trace=m.orbit?P.vortexPose(m,world.time):m;
+  const height=P.BALL+P.bumpHeight(trace.s,trace.x,world.time)+hop;
+  const position=P.point(trace.s,trace.x,height);
   const readyRock=mode==='ready'&&m.id===selected?Math.sin(last*.004)*.14:0;
   gl.uniform2f(uniforms.Roll,m.roll+readyRock,m.sideRoll);
-  draw(orb,P.point(m.s,m.x,height),P.BALL,2,1,tint[m.id]);
+  draw(orb,position,P.BALL,2,1,tint[m.id]);
  if(m.id===selected){
-   const point=P.point(m.s,m.x,height);
-   gl.depthMask(false);draw(orb,point,P.BALL+.025,1,.18);gl.depthMask(true);
+   gl.depthMask(false);draw(orb,position,P.BALL+.025,1,.18);gl.depthMask(true);
   }
  }
  // Translucent glass walls are layered over the marbles.
