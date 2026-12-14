@@ -104,9 +104,13 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
    float inlay=1.-smoothstep(.07,.38,abs(vRelief));
    vec2 bowl=vec2(vLane/${glNumber(P.vortex.width)},(vDistance-${glNumber(P.vortex.s)})/${glNumber(P.vortex.length)});
    float radius=length(bowl);
+   float holeDistance=length(vec2(vLane,vDistance-${glNumber(P.vortex.s)}));
+   if(holeDistance<${glNumber(P.vortex.hole)})discard;
    float groove=(1.-smoothstep(.018,.04,abs(fract(radius*4.5)-.5)))*(1.-smoothstep(.84,.96,radius));
    rgb=mix(rgb,rgb*vec3(.67,.79,.95)+groove*.12,(1.-smoothstep(.49,1.,radius))*.68);
    rgb+=vec3(.22,.36,.57)*(1.-smoothstep(.02,.04,abs(radius-.92)))*.33;
+   float polishedRim=1.-smoothstep(${glNumber(P.vortex.hole+.075)},${glNumber(P.vortex.hole+.17)},holeDistance);
+   rgb=mix(rgb,vec3(.72,.79,.86),polishedRim*.63);
    rgb+=vec3(.91,1.,1.13)*(satin+detail*inlay*(stripe*.077+fine*.035));
    rgb=mix(rgb,rgb*vec3(.90,.96,1.07)+shine*.21,smoothstep(0.,.35,vRelief));
   }
@@ -151,8 +155,10 @@ function strip(list,start,end,left,right,height,colorAt){
 const deck=[],wallFaces=[],wallCaps=[],details=[];
 const half=P.HALF;
 const bumps=[...P.pins,...P.gates,P.vortex];
-for(let s=-6;s<P.END+P.RUNOUT;s+=.24){
- const next=Math.min(s+.24,P.END+P.RUNOUT),p=P.point;
+const upperEnd=P.vortex.lip-.012;
+const spans=[[-6,upperEnd],[P.vortex.lip,P.END+P.RUNOUT]];
+for(const [start,end] of spans)for(let s=start;s<end;s+=.24){
+ const next=Math.min(s+.24,end),p=P.point;
  // Subdivide across the track only where the surface can be raised.
  const columns=bumps.some(b=>s<b.s+b.length&&next>b.s-b.length)?32:1;
  const light=.62+.055*Math.sin(s*.47);
@@ -164,15 +170,15 @@ for(let s=-6;s<P.END+P.RUNOUT;s+=.24){
  }
 }
 for(const side of [-1,1]){
- for(let s=-6;s<P.END+P.RUNOUT;s+=.35){
-  const p=P.point,inner=side*half,outer=inner+side*.19,next=Math.min(s+.35,P.END+P.RUNOUT);
+ for(const [start,end] of spans)for(let s=start;s<end;s+=.35){
+  const p=P.point,inner=side*half,outer=inner+side*.19,next=Math.min(s+.35,end);
   const h=.48;
   quad(deck,[p(s,outer,0),p(next,outer,0),p(next,outer,-.28),p(s,outer,-.28)],[side,.1,0],[.52,.55,.63]);
   quad(wallFaces,[p(s,inner,0),p(next,inner,0),p(next,inner,h),p(s,inner,h)],[-side,0,0],[.67,.75,.84]);
   quad(wallFaces,[p(s,outer,0),p(next,outer,0),p(next,outer,h),p(s,outer,h)],[side,0,0],[.69,.76,.83]);
   quad(wallCaps,[p(s,inner,h),p(s,outer,h),p(next,outer,h),p(next,inner,h)],up,[.94,.97,1]);
  }
- strip(details,8,P.END-3,side*3.43,side*3.46,.01,()=>[.81,.8,.88]);
+ for(const [start,end] of spans)strip(details,Math.max(8,start),Math.min(P.END-3,end),side*3.43,side*3.46,.01,()=>[.81,.8,.88]);
 }
 for(let s=5;s<P.END;s+=5){
  for(const x of [-3.46,3.32])quad(details,[P.point(s,x,.017),P.point(s,x+.13,.017),P.point(s+.12,x+.13,.017),P.point(s+.12,x,.017)],up,[1,.96,1]);
@@ -185,23 +191,46 @@ function boostGeometry(){
  const base=[],arrows=[];
  for(const pad of P.boosts){
   const left=pad.x-pad.half,right=pad.x+pad.half;
-  strip(base,pad.start,pad.end,left,right,.022,()=>[.17,.62,.69]);
+  strip(base,pad.start,pad.end,left,right,.022,()=>[.065,.072,.089]);
   for(const x of [left,right-.055]){
-   strip(arrows,pad.start,pad.end,x,x+.055,.033,()=>[.42,.98,.94]);
+   strip(arrows,pad.start,pad.end,x,x+.055,.033,()=>[.63,.70,.77]);
   }
   for(let row=0;row<3;row++){
    const s=pad.start+.4+row*.83;
    for(const side of [-1,1]){
     const edge=pad.x+side*.89,p=P.point;
-    quad(arrows,[p(s,edge,.034),p(s+.37,pad.x,.034),p(s+.54,pad.x,.034),p(s+.16,edge,.034)],up,[.73,1,.97]);
+    quad(arrows,[p(s,edge,.034),p(s+.37,pad.x,.034),p(s+.54,pad.x,.034),p(s+.16,edge,.034)],up,[.94,.97,1]);
    }
   }
  }
  return {base:mesh(base),arrows:mesh(arrows)};
 }
 
+function drainGeometry(){
+ const throat=[],chute=[];
+ const v=P.vortex;
+ const throatPoint=(theta,extra=0)=>{
+  const x=Math.cos(theta)*v.hole,s=v.s+Math.sin(theta)*v.hole;
+  return P.point(s,x,P.bumpHeight(s,x,0)+extra);
+ };
+ for(let i=0;i<40;i++){
+  const a=i*Math.PI/20,b=(i+1)*Math.PI/20;
+  quad(throat,[throatPoint(a),throatPoint(b),throatPoint(b,-.63),throatPoint(a,-.63)],
+   [-Math.cos(a),0,-Math.sin(a)],[.24,.28,.34]);
+ }
+ const floor=(s,x)=>P.point(s,x,-v.drop+.014);
+ const spanAt=s=>mix(.8,P.HALF,clamp((s-v.s)/(upperEnd-v.s),0,1)**1.65);
+ for(let s=v.s-.85;s<upperEnd;s+=.15){
+  const next=Math.min(upperEnd,s+.15),a=spanAt(s),b=spanAt(next);
+  quad(chute,[floor(s,-a),floor(s,a),floor(next,b),floor(next,-b)],up,[.70,.73,.80]);
+ }
+ const cap=(x,h)=>P.point(upperEnd,x,h);
+ quad(throat,[cap(-P.HALF,0),cap(P.HALF,0),cap(P.HALF,-.17),cap(-P.HALF,-.17)],[0,0,1],[.47,.53,.65]);
+ return {throat:mesh(throat),chute:mesh(chute)};
+}
+
 const trackMesh=mesh(deck),wallMesh=mesh(wallFaces),railMesh=mesh(wallCaps);
-const detailMesh=mesh(details),pads=boostGeometry();
+const detailMesh=mesh(details),pads=boostGeometry(),drain=drainGeometry();
 function sphere(){
  const v=[];
  const point=(i,j)=>{const a=i*Math.PI/16,b=j*Math.PI*2/24;return [Math.sin(a)*Math.cos(b),Math.cos(a),Math.sin(a)*Math.sin(b)];};
@@ -310,7 +339,7 @@ function update(dt){
   const chaseEye=P.point(s-7.6,lateral*.40,5.25);
   const chaseAim=P.point(s+5,lateral*.28,-.45);
   const bowlEye=P.point(P.vortex.s-7.0,0,14.1);
-  const bowlAim=P.point(P.vortex.s+.5,0,-.45);
+  const bowlAim=P.point(P.vortex.s+1.25,0,-.57);
   const blend=1-Math.exp(-dt*(showBowl?3.2:4.1));
   camera=interpolate(camera,showBowl?bowlEye:chaseEye,blend);
   aim=interpolate(aim,showBowl?bowlAim:chaseAim,blend);
@@ -330,7 +359,8 @@ function render(){
  gl.uniform3fv(uniforms.Right,right);gl.uniform3fv(uniforms.Up,vertical);
  gl.uniform1f(uniforms.Aspect,width/height);gl.uniform1f(uniforms.PixelRatio,d);
  gl.uniform2f(uniforms.GateCenters,...P.gates.map(g=>P.gateX(g,world.time)));
- draw(trackMesh,[0,0,0],1,.25,.83);
+ draw(drain.chute);draw(drain.throat);
+ draw(trackMesh,[0,0,0],1,.25,.90);
  draw(detailMesh);
  draw(pads.base,[0,0,0],1,1,.86);
  draw(pads.arrows,[0,0,0],1,1);
@@ -339,7 +369,7 @@ function render(){
   const elapsed=world.time-m.lastImpact;
   const hop=elapsed<.22?.055*Math.sin(Math.PI*elapsed/.22):0;
   const trace=m.orbit?P.vortexPose(m,world.time):m;
-  const height=P.BALL+P.bumpHeight(trace.s,trace.x,world.time)+hop;
+  const height=P.BALL+(trace.surface??P.bumpHeight(trace.s,trace.x,world.time))+hop;
   const position=P.point(trace.s,trace.x,height);
   const readyRock=mode==='ready'&&m.id===selected?Math.sin(last*.004)*.14:0;
   gl.uniform2f(uniforms.Roll,m.roll+readyRock,m.sideRoll);

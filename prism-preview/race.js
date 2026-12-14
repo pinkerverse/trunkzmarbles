@@ -9,7 +9,7 @@ const pins=[
 ].map(pin=>({...pin,width:.9,length:1.19,height:.46}));
 const gates=[{s:43,phase:.5},{s:79,phase:3}]
  .map(gate=>({...gate,width:1.38,length:1.35,height:.44}));
-const vortex={s:55.7,entry:50.3,exit:62.8,width:3.45,length:5.2,depth:1.16};
+const vortex={s:55.7,entry:50.3,lip:60.6,exit:63.55,width:3.45,length:5.2,depth:1.16,hole:.72,drop:2.23};
 const boosts=[
  {start:22.1,end:25.1,x:1.32,half:1.25},
  {start:88.5,end:91.8,x:-1.32,half:1.25}
@@ -17,7 +17,12 @@ const boosts=[
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
 const mix=(a,b,t)=>a+(b-a)*t;
 const trackX=s=>4.1*Math.sin(s*.066)-3.1*Math.sin(s*.128);
-const trackY=s=>-s*.15-3.3*(1-Math.exp(-Math.max(s,0)*.092))+1.0*Math.sin(s*.105);
+function lowerDeck(s){
+ if(s<vortex.lip)return 0;
+ const progress=clamp((s-vortex.lip)/17,0,1);
+ return vortex.drop*(1-progress*progress*(3-2*progress));
+}
+const trackY=s=>-s*.15-3.3*(1-Math.exp(-Math.max(s,0)*.092))+1.0*Math.sin(s*.105)-lowerDeck(s);
 const bank=s=>.24*Math.sin(s*.095-1.2);
 function point(s,x=0,h=0){
  const heading=Math.atan2(trackX(s+.08)-trackX(s-.08),.16);
@@ -31,7 +36,7 @@ function profile(obstacle,s,x,center){
  return Math.max(0,1-across*across-along*along);
 }
 function bumpHeight(s,x,time){
- let height=-vortex.depth*profile(vortex,s,x,0)**2;
+ let height=s<vortex.lip?-vortex.depth*profile(vortex,s,x,0)**2:0;
  for(const pin of pins)height+=pin.height*profile(pin,s,x,pin.x)**2;
  for(const gate of gates)height+=gate.height*profile(gate,s,x,gateX(gate,time))**2;
  return height;
@@ -44,23 +49,33 @@ function enterVortex(w,m){
  m.orbit={x,s,arrival:w.time,start:w.collectUntil+.32,
   duration:inward,angle:-Math.PI/2+clamp(x/3,-1,1)*.8,side:Math.sign(x)||1};
 }
+const DRAIN_FALL=.24, DRAIN_GLIDE=.68;
 function vortexPose(m,time){
  const o=m.orbit;
+ if(o.release!==undefined){
+  const elapsed=time-o.release;
+  if(elapsed<DRAIN_FALL){
+   const fall=clamp(elapsed/DRAIN_FALL,0,1);
+   return {x:0,s:vortex.s,surface:mix(-vortex.depth,-vortex.drop,fall**1.6)};
+  }
+  const glide=clamp((elapsed-DRAIN_FALL)/DRAIN_GLIDE,0,1);
+  const s=mix(vortex.s,vortex.exit,glide**1.18);
+  return {x:o.side*.52*glide,s,surface:s<vortex.lip?-vortex.drop:0};
+ }
  const elapsed=time-o.arrival;
  const join=clamp(elapsed/.32,0,1);
  const inward=clamp((time-o.start)/o.duration,0,1);
  const angle=o.angle+elapsed*2.05+inward*1.3;
  const radius=.84*(1-inward**2.2);
- const exit=o.release===undefined?0:clamp((time-o.release)/.5,0,1);
  return {
-  x:mix(o.x,Math.cos(angle)*vortex.width*radius,join)+o.side*.52*exit,
-  s:mix(o.s,vortex.s+Math.sin(angle)*vortex.length*radius,join)+(vortex.exit-vortex.s)*exit**1.5
+  x:mix(o.x,Math.cos(angle)*vortex.width*radius,join),
+  s:mix(o.s,vortex.s+Math.sin(angle)*vortex.length*radius,join)
  };
 }
 function moveThroughVortex(w,m,dt){
  const o=m.orbit;
  m.roll+=dt*2.1;
- if(o.release===undefined||w.time-o.release<.5)return;
+ if(o.release===undefined||w.time-o.release<DRAIN_FALL+DRAIN_GLIDE)return;
  m.orbit=null;
  m.inVortexDone=true;
  m.x=o.side*.52;
@@ -95,7 +110,7 @@ function step(w,dt=STEP,coast=false){
    const ready=orbit.start+orbit.duration;
    if(ready<earliest){next=orbit;earliest=ready;}
   }
-  if(next&&w.time>=earliest){next.release=w.time;w.nextVortexExit=w.time+.18;}
+  if(next&&w.time>=earliest){next.release=w.time;w.nextVortexExit=w.time+.27;}
  }
  const crossed=[];
  for(const m of w.marbles){
