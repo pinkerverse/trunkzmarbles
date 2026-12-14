@@ -81,24 +81,20 @@ function create(seed,family){
  };
  const crossWheel=()=>{
   rotor(255,195,354,-1.25,'cross');
-  rotors[rotors.length-1].thickness=14;
+  rotors.at(-1).thickness=14;
  };
- const splitDrop=()=>{
-  const mirror=random()<.5;
-  const x=value=>mirror?LEFT+RIGHT-value:value;
-  // Feed the splitter, then let the two lanes return at different heights.
-  funnel(255,0,132,72);
-  line(255,165,148,238,'splitter');
-  line(255,165,362,238,'splitter');
-  line(x(LEFT),290,x(180),357);
-  line(x(RIGHT),338,x(324),415);
+ let vortex;
+ const glassVortex=()=>{
+  const direction=random()<.5?-1:1;
+  vortex={x:255,y:0,direction,nextExit:0,collectUntil:0};
+  funnel(255,0,172,65);
  };
  // Shuffle complete sections so their internal clearances stay intact.
  const sections=[
   {build:upperSection,origin:735,height:925},
   {build:lowerSection,origin:1690,height:1200},
   {build:crossWheel,origin:0,height:390},
-  {build:splitDrop,origin:0,height:540}
+  {build:glassVortex,origin:0,height:540}
  ];
  for(let i=sections.length-1;i>0;i--){
   const j=Math.floor(random()*(i+1));
@@ -109,6 +105,7 @@ function create(seed,family){
   const railStart=rails.length,rotorStart=rotors.length,pegStart=bumpers.length;
   build();
   const offset=sectionY-origin;
+  if(build===glassVortex)vortex.y=sectionY;
   for(const rail of rails.slice(railStart)){rail.y1+=offset;rail.y2+=offset;}
   for(const obstacle of [...rotors.slice(rotorStart),...bumpers.slice(pegStart)])obstacle.y+=offset;
   sectionY+=height;
@@ -116,17 +113,20 @@ function create(seed,family){
  line(127,3900,RIGHT,3790);
  pins(4120,true,2);
  funnel(255,4370,100,78);
- // Guide the outside lanes inward and keep a marble-width escape by each wall.
- line(LEFT,382,99,419,'guide');
- line(RIGHT,382,411,419,'guide');
- [111,183,255,327,399].forEach(x=>peg(x,480));
- [147,219,291,363].forEach(x=>peg(x,560));
+ // Open pockets between the staggered pins, with a collector below the bounce zone.
+  for(const [row,positions] of [[0,[103,179,255,331,407]],[1,[141,217,293,369]]]){
+  for(const x of positions){
+   peg(x,480+85*row,10);
+   bumpers[bumpers.length-1].openingRow=1<<row;
+  }
+ }
+ if(vortex.y!==735)funnel(255,628,176,52);
  const catchRail={x1:LEFT,y1:CATCH,x2:RIGHT,y2:CATCH,thickness:12,kind:'catch'};rails.push(catchRail);
  for(let i=6;i>0;i--){const j=Math.floor(random()*(i+1));[places[i],places[j]]=[places[j],places[i]];}
  // A shared sideways drift varies the first contact without giving one slot a head start.
  const releaseDrift=(random()<.5?-1:1)*range(12,32);
- const marbles=places.map((x,id)=>({id,name:names[id],x,y:gate.y1-R-gate.thickness/2,vx:releaseDrift,vy:0,r:R,angle:0,omega:0,finished:false,finishedAt:null,contacts:0,pegHits:0,wallHits:0,lastSpring:-10,previousY:0}));
- return {seed,family,rails,rotors,bumpers,gate,catchRail,marbles,time:0,podiumTime:null,allFinishedAt:null,finishers:[],crossings:[],leadChanges:0,leader:null,done:false,contacts:0,pairContacts:0,springHits:0};
+ const marbles=places.map((x,id)=>({id,name:names[id],x,y:gate.y1-R-gate.thickness/2,vx:releaseDrift,vy:0,r:R,angle:0,omega:0,finished:false,finishedAt:null,contacts:0,pegHits:0,openingSprings:0,wallHits:0,lastSpring:-10,previousY:0}));
+ return {seed,family,rails,rotors,bumpers,gate,catchRail,vortex,marbles,time:0,podiumTime:null,allFinishedAt:null,finishers:[],crossings:[],leadChanges:0,leader:null,done:false,contacts:0,pairContacts:0,springHits:0};
 }
 function contact(p,s,omega=0){
  const dx=s.x2-s.x1,dy=s.y2-s.y1,l2=dx*dx+dy*dy;if(l2<.001)return false;
@@ -160,22 +160,94 @@ function movingSegments(world){
   return s.type==='cross'?[segment(a),segment(a+Math.PI/2)]:segment(a);
  });
 }
+// The bowl is a change of plane: flight pauses while each marble spirals inward.
+function enterVortex(p,vortex,time){
+ const offset=p.x-vortex.x;
+ if(time>=vortex.collectUntil)vortex.collectUntil=time+.75;
+ const phase=clamp(offset/140,-.9,.9);
+ const radialBias=Math.abs(offset)/135;
+ const spinBias=clamp(p.vx*vortex.direction/300,-.8,.8);
+ // Inside entries with a favorable tangent can reach the drain ahead of earlier arrivals.
+ const lap=clamp(1.05+radialBias+spinBias,.65,2.2);
+ p.orbit={
+  arrived:time,x:p.x,phase,
+  startsInward:vortex.collectUntil+.42,
+  lap,exitSide:Math.sign(offset+p.vx*.12)||vortex.direction
+ };
+}
+
+function vortexPose(p,vortex,time){
+ const orbit=p.orbit;
+ const elapsed=time-orbit.arrived;
+ const entry=clamp(elapsed/.24,0,1);
+ const progress=clamp((time-orbit.startsInward)/orbit.lap,0,1);
+ const angle=-Math.PI/2+orbit.phase+vortex.direction*(elapsed*3.7+2*progress);
+ // Hold a visible outer lap. Only the last part of a lap converges at the drain.
+ const radius=(1-.12*Math.sin(Math.min(elapsed,1.1)*Math.PI/2))*(1-progress**2.6);
+ const x=vortex.x+165*radius*Math.cos(angle);
+ const y=vortex.y+273+130*radius*Math.sin(angle);
+ const drop=orbit.dropAt===undefined?0:clamp((time-orbit.dropAt)/.28,0,1);
+ return {
+  x:orbit.x+(x-orbit.x)*entry+orbit.exitSide*15*drop**2,
+  y:vortex.y+114+(y-vortex.y-114)*entry+185*drop**2,
+  scale:1-.42*progress+.42*drop,
+  roll:vortex.direction*elapsed*4
+ };
+}
+
+function exitVortex(p,vortex){
+ const side=p.orbit.exitSide;
+ p.orbit=null;
+ p.vortexPassed=true;
+ p.x=vortex.x+side*15;
+ p.y=vortex.y+458;
+ p.vx=side*125;
+ p.vy=285;
+ p.previousY=p.y;
+}
+
 function step(world,dt=DT,continueFinish=false){
  if(world.done&&!continueFinish)return;
  const start=world.time;world.time+=dt;const segments=[...world.rails,...movingSegments(world)];
- // Finished marbles remain real bodies and settle on the catching rail.
- for(const p of world.marbles){p.previousY=p.y;p.vy+=GRAVITY*dt;p.vx*=Math.exp(-.035*dt);p.vx=clamp(p.vx,-750,750);p.vy=clamp(p.vy,-480,MAX_FALL);p.x+=p.vx*dt;p.y+=p.vy*dt;p.angle+=p.omega*dt;}
+ // Space releases so two marbles cannot spawn inside one another at the outlet.
+ const bowl=world.vortex;
+ if(bowl&&world.time>=bowl.nextExit){
+  let next=null,readyAt=Infinity;
+  for(const p of world.marbles){
+   if(!p.orbit||p.orbit.dropAt!==undefined)continue;
+   const ready=p.orbit.startsInward+p.orbit.lap;
+   if(ready<readyAt){next=p;readyAt=ready;}
+  }
+  if(next&&world.time>=readyAt){
+   next.orbit.dropAt=world.time;
+   bowl.nextExit=world.time+.16;
+  }
+ }
+ // Orbiting marbles are on the bowl surface, outside the side-view collision plane.
+ for(const p of world.marbles){
+  p.previousY=p.y;
+  if(p.orbit){
+   if(p.orbit.dropAt!==undefined&&world.time-p.orbit.dropAt>=.28)exitVortex(p,world.vortex);
+   continue;
+  }
+  p.vy+=GRAVITY*dt;p.vx*=Math.exp(-.035*dt);
+  p.vx=clamp(p.vx,-750,750);p.vy=clamp(p.vy,-480,MAX_FALL);
+  p.x+=p.vx*dt;p.y+=p.vy*dt;p.angle+=p.omega*dt;
+  const inlet=(world.vortex?.y??Infinity)+114;
+  if(!p.vortexPassed&&p.previousY<inlet&&p.y>=inlet)enterVortex(p,world.vortex,world.time);
+ }
  for(let iteration=0;iteration<3;iteration++){
   for(const p of world.marbles){
+   if(p.orbit)continue;
    for(const s of segments)if(p.y>Math.min(s.y1,s.y2)-p.r-8&&p.y<Math.max(s.y1,s.y2)+p.r+8){if(contact(p,s,s.omega||0))world.contacts++;}
    for(const b of world.bumpers){const dx=p.x-b.x,dy=p.y-b.y,d=Math.hypot(dx,dy),depth=p.r+b.r-d;
     if(depth>0&&d>.001){const nx=dx/d,ny=dy/d;p.x+=nx*(depth+.001);p.y+=ny*(depth+.001);const vn=p.vx*nx+p.vy*ny;
-     if(vn<0){let out=-vn*.35;if(b.spring&&vn<-35&&world.time-p.lastSpring>.16){out=clamp(-vn*.92,130,MAX_BOUNCE);p.lastSpring=world.time;b.flash=world.time;world.springHits++;}p.vx+=(out-vn)*nx;p.vy+=(out-vn)*ny;}p.contacts++;if(b.bank)p.pegHits++;}
+     if(vn<0){let out=-vn*.35;if(b.spring&&vn<-35&&world.time-p.lastSpring>.16&&!(p.openingSprings&b.openingRow)){p.openingSprings|=b.openingRow||0;out=clamp(-vn*.92,130,MAX_BOUNCE);p.lastSpring=world.time;b.flash=world.time;world.springHits++;}p.vx+=(out-vn)*nx;p.vy+=(out-vn)*ny;}p.contacts++;if(b.bank)p.pegHits++;}
    }
    if(p.x<LEFT+p.r+WALL/2){p.x=LEFT+p.r+WALL/2;if(p.vx<0){p.vx*=-.12;p.wallHits++;}}
    if(p.x>RIGHT-p.r-WALL/2){p.x=RIGHT-p.r-WALL/2;if(p.vx>0){p.vx*=-.12;p.wallHits++;}}
   }
-  for(let i=0;i<7;i++)for(let j=i+1;j<7;j++)if(pair(world.marbles[i],world.marbles[j]))world.pairContacts++;
+  for(let i=0;i<7;i++)for(let j=i+1;j<7;j++)if(!world.marbles[i].orbit&&!world.marbles[j].orbit&&pair(world.marbles[i],world.marbles[j]))world.pairContacts++;
  }
  for(const p of world.marbles){p.x=clamp(p.x,LEFT+p.r+WALL/2,RIGHT-p.r-WALL/2);p.vy=Math.min(p.vy,MAX_FALL);}
  const crossed=[];
@@ -185,6 +257,6 @@ function step(world,dt=DT,continueFinish=false){
  if(world.finishers.length>=3&&!world.done){world.done=true;world.podiumTime=world.finishers[2].finishedAt;}
  if(world.finishers.length===7&&world.allFinishedAt===null)world.allFinishedAt=world.time;
 }
-const api={W,H,R,LEFT,RIGHT,FINISH,CATCH,WALL,GRAVITY,MAX_FALL,MAX_BOUNCE,DT,names,families,clamp,rng,create,step,movingSegments};
+const api={W,H,R,LEFT,RIGHT,FINISH,CATCH,WALL,GRAVITY,MAX_FALL,MAX_BOUNCE,DT,names,families,clamp,rng,create,step,movingSegments,vortexPose};
 if(typeof module!=='undefined')module.exports=api;else root.TRUNKZPhysics=api;
 })(typeof window==='undefined'?globalThis:window);
