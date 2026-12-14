@@ -67,42 +67,78 @@ function bumpHeight(s,x,time){
  for(const gate of gates)height+=gate.height*profile(gate,s,x,gateX(gate,time))**2;
  return height;
 }
+const INLET_TIME=.42, DRAIN_FALL=.24, DRAIN_GLIDE=.68;
+const RIM=.91, DRAIN_RADIUS=.105;
 function enterVortex(w,m){
- const x=m.x,s=m.s;
- const spin=clamp(m.vx*.4,-.44,.44);
- const inward=1.97+Math.abs(x)*.25+spin;
- if(w.time>=w.collectUntil)w.collectUntil=w.time+.68;
- m.orbit={x,s,arrival:w.time,start:w.collectUntil+.32,
-  duration:inward,angle:-Math.PI/2+clamp(x/3,-1,1)*.8,side:Math.sign(x)||1};
+ const angle=-Math.PI/2+clamp(m.x/vortex.width,-1,1)*.84+.25;
+ const radius=.77+.11*Math.abs(m.x)/vortex.width;
+ const momentum=clamp(m.v*.137+m.vx*.09,.76,1.47)*radius**2;
+ // Entering across the slope scrubs more speed than arriving tangent to the rim.
+ const drag=clamp(1.06-m.vx*.12-m.x*.095,.70,1.46);
+ m.orbit={
+  entryX:m.x,entryS:m.s,entryVX:m.vx,entryVS:m.v,
+  arrival:w.time,angle,radius,radialSpeed:-.10,momentum,
+  drag,side:Math.sign(m.x)||1
+ };
 }
-const DRAIN_FALL=.24, DRAIN_GLIDE=.68;
+
+function bowlPoint(radius,angle){
+ return {
+  x:Math.cos(angle)*vortex.width*radius,
+  s:vortex.s+Math.sin(angle)*vortex.length*radius
+ };
+}
+function inletCurve(from,to,startSpeed,endSpeed,t){
+ const t2=t*t,t3=t2*t;
+ return (2*t3-3*t2+1)*from+(t3-2*t2+t)*startSpeed*INLET_TIME
+  +(-2*t3+3*t2)*to+(t3-t2)*endSpeed*INLET_TIME;
+}
 function vortexPose(m,time){
  const o=m.orbit;
  if(o.release!==undefined){
   const elapsed=time-o.release;
   if(elapsed<DRAIN_FALL){
    const fall=clamp(elapsed/DRAIN_FALL,0,1);
-   return {x:0,s:vortex.s,surface:mix(-vortex.depth,-vortex.drop,fall**1.6)};
+   const {x,s}=bowlPoint(o.radius,o.angle);
+   const surface=-vortex.depth*profile(vortex,s,x,0)**2;
+   return {x:x*(1-fall),s:mix(s,vortex.s,fall),surface:mix(surface,-vortex.drop,fall**1.6)};
   }
   const glide=clamp((elapsed-DRAIN_FALL)/DRAIN_GLIDE,0,1);
   const s=mix(vortex.s,vortex.exit,glide**1.18);
   return {x:o.side*.52*glide,s,surface:s<vortex.lip?-vortex.drop:0};
  }
- const elapsed=time-o.arrival;
- const join=clamp(elapsed/.32,0,1);
- const inward=clamp((time-o.start)/o.duration,0,1);
- // Wider, slower orbits tighten and turn faster on the approach to the drain.
- const angle=o.angle+elapsed*1.72+2.35*inward**1.8;
- const radius=.91*(1-inward**1.9);
+ const position=bowlPoint(o.radius,o.angle);
+ const t=clamp((time-o.arrival)/INLET_TIME,0,1);
+ if(t>=1)return position;
+ const turnSpeed=o.momentum/(o.radius*o.radius);
+ const c=Math.cos(o.angle),n=Math.sin(o.angle);
  return {
-  x:mix(o.x,Math.cos(angle)*vortex.width*radius,join),
-  s:mix(o.s,vortex.s+Math.sin(angle)*vortex.length*radius,join)
+  x:inletCurve(o.entryX,position.x,o.entryVX,vortex.width*(c*o.radialSpeed-n*o.radius*turnSpeed),t),
+  s:inletCurve(o.entryS,position.s,o.entryVS,vortex.length*(n*o.radialSpeed+c*o.radius*turnSpeed),t)
  };
 }
 function moveThroughVortex(w,m,dt){
  const o=m.orbit;
+ if(o.release===undefined){
+  if(w.time-o.arrival<INLET_TIME){m.roll+=dt*m.v*.42/BALL;return;}
+  const radius=o.radius;
+  const angularSpeed=o.momentum/(radius*radius);
+  if(o.readyAt===undefined){
+   // Gravity pulls along the bowl's slope. Angular momentum keeps the marble
+   // on the outer bank until friction slows it enough to reach the drain.
+   const slope=4.7*radius*(1-radius*radius);
+   o.radialSpeed+=(radius*angularSpeed**2-slope-1.5*o.radialSpeed)*dt;
+   o.radius=clamp(radius+o.radialSpeed*dt,DRAIN_RADIUS,RIM);
+   if(o.radius===RIM&&o.radialSpeed>0)o.radialSpeed*=-.32;
+   o.momentum*=Math.exp(-o.drag*dt);
+   o.angle+=angularSpeed*dt;
+   if(o.radius===DRAIN_RADIUS)o.readyAt=w.time;
+   m.roll+=dt*Math.hypot(o.radialSpeed,radius*angularSpeed)*vortex.width*.42/BALL;
+  }
+  return;
+ }
  m.roll+=dt*2.1;
- if(o.release===undefined||w.time-o.release<DRAIN_FALL+DRAIN_GLIDE)return;
+ if(w.time-o.release<DRAIN_FALL+DRAIN_GLIDE)return;
  m.orbit=null;
  m.inVortexDone=true;
  m.x=o.side*.52;
@@ -144,7 +180,7 @@ function create(seed){
  }));
  return {
   marbles,time:0,results:[],podiumAt:null,leaderChanges:0,leader:null,
-  collectUntil:0,nextVortexExit:0,vortexExits:[]
+  nextVortexExit:0,vortexExits:[]
  };
 }
 function step(w,dt=STEP,coast=false){
@@ -154,8 +190,8 @@ function step(w,dt=STEP,coast=false){
   let next=null,earliest=Infinity;
   for(const m of w.marbles){
    const orbit=m.orbit;
-   if(!orbit||orbit.release!==undefined)continue;
-   const ready=orbit.start+orbit.duration;
+   if(!orbit||orbit.readyAt===undefined||orbit.release!==undefined)continue;
+   const ready=orbit.readyAt;
    if(ready<earliest){next=orbit;earliest=ready;}
   }
   if(next&&w.time>=earliest){next.release=w.time;w.nextVortexExit=w.time+.27;}
