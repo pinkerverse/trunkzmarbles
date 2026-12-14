@@ -5,9 +5,6 @@ const $=id=>document.getElementById(id);
 const canvas=$('scene');
 const gl=canvas.getContext('webgl',{alpha:false,antialias:true});
 if(!gl){$('start').textContent='3D unavailable in this browser';return;}
-const palette=[
- [1,.62,.76],[.86,.67,1],[.56,.79,1],[.55,1,.91],[1,.88,.64],[1,.62,.76]
-];
 const mix=(a,b,t)=>a+(b-a)*t;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
@@ -26,16 +23,17 @@ const program=gl.createProgram();
 gl.attachShader(program,shader(gl.VERTEX_SHADER,`
  precision ${precision} float;
  attribute vec3 aPos,aNormal,aColor;
+ attribute float aDistance;
  uniform vec3 uEye,uRight,uUp,uAhead,uOffset;
  uniform float uAspect,uScale;
  varying vec3 vPos,vNormal,vColor;
- varying float vDepth;
+ varying float vDepth,vDistance;
  void main(){
   vPos=aPos*uScale+uOffset;
   vNormal=aNormal;vColor=aColor;
   vec3 d=vPos-uEye;
   vec3 view=vec3(dot(d,uRight),dot(d,uUp),dot(d,uAhead));
-  vDepth=view.z;
+  vDepth=view.z;vDistance=aDistance;
   gl_Position=vec4(view.x*1.28/uAspect,view.y*1.28,view.z*1.001-.14,view.z);
  }
 `));
@@ -46,7 +44,7 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
  uniform sampler2D uImage;
  uniform float uMaterial,uAlpha;
  varying vec3 vPos,vNormal,vColor;
- varying float vDepth;
+ varying float vDepth,vDistance;
  void main(){
   vec3 n=normalize(vNormal);
   vec3 light=normalize(vec3(-.45,.88,-.35));
@@ -69,7 +67,12 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
    rgb=vColor*(.82+.18*diffuse)+vec3(.14)*rim;
   }else if(uMaterial>.1){
    float satin=.065*sin(vPos.x*.52+vPos.z*.06)+.09*rim;
-   rgb+=vec3(.91,1.,1.13)*satin;
+   // Transverse inlays live in the deck material, so they pass smoothly beneath the camera.
+   float phase=fract(vDistance/2.6+.35);
+   float stripe=smoothstep(.04,.08,phase)*(1.-smoothstep(.17,.22,phase));
+   float fine=smoothstep(.27,.30,phase)*(1.-smoothstep(.33,.37,phase));
+   float detail=1.-smoothstep(20.,40.,vDepth);
+   rgb+=vec3(.91,1.,1.13)*(satin+detail*(stripe*.077+fine*.035));
   }
   float haze=smoothstep(27.,78.,vDepth);
   gl_FragColor=vec4(mix(rgb,vec3(.021,.020,.034),haze),uAlpha*(1.-haze*.35));
@@ -78,7 +81,7 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
 gl.linkProgram(program);
 if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
 gl.useProgram(program);
-const attrs=['aPos','aNormal','aColor'].map(name=>gl.getAttribLocation(program,name));
+const attrs=['aPos','aNormal','aColor','aDistance'].map(name=>gl.getAttribLocation(program,name));
 const uniforms=Object.fromEntries(['Eye','Right','Up','Ahead','Offset','Aspect','Scale','Tint','Image','Material','Alpha','Roll'].map(name=>[name,gl.getUniformLocation(program,'u'+name)]));
 attrs.forEach(loc=>gl.enableVertexAttribArray(loc));
 gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
@@ -88,19 +91,19 @@ gl.clearColor(.02,.019,.031,1);
 const up=[0,1,0],white=[1,1,1];
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const pinGlow=[.66,.86,1],gateGlow=[1,.68,.90];
-function vertex(list,point,normal,color){list.push(...point,...normal,...color);}
-function quad(list,points,normal,color){
- for(const i of [0,1,2,0,2,3])vertex(list,points[i],normal,color);
+function vertex(list,point,normal,color,distance=0){list.push(...point,...normal,...color,distance);}
+function quad(list,points,normal,color,distances=[]){
+ for(const i of [0,1,2,0,2,3])vertex(list,points[i],normal,color,distances[i]);
 }
 function mesh(vertices){
  const buffer=gl.createBuffer();
  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
- return {buffer,count:vertices.length/9};
+ return {buffer,count:vertices.length/10};
 }
 function draw(m,offset=[0,0,0],scale=1,material=0,alpha=1,tint=white){
  gl.bindBuffer(gl.ARRAY_BUFFER,m.buffer);
- attrs.forEach((loc,i)=>gl.vertexAttribPointer(loc,3,gl.FLOAT,false,36,i*12));
+ attrs.forEach((loc,i)=>gl.vertexAttribPointer(loc,i===3?1:3,gl.FLOAT,false,40,i*12));
  gl.uniform3fv(uniforms.Offset,offset);gl.uniform1f(uniforms.Scale,scale);
  gl.uniform1f(uniforms.Material,material);gl.uniform1f(uniforms.Alpha,alpha);
  gl.uniform3fv(uniforms.Tint,tint);gl.drawArrays(gl.TRIANGLES,0,m.count);
@@ -108,10 +111,10 @@ function draw(m,offset=[0,0,0],scale=1,material=0,alpha=1,tint=white){
 function strip(list,start,end,left,right,height,colorAt){
  for(let s=start;s<end;s+=.35){
   const next=Math.min(s+.35,end),p=P.point;
-  quad(list,[p(s,left,height),p(s,right,height),p(next,right,height),p(next,left,height)],up,colorAt(s));
+  quad(list,[p(s,left,height),p(s,right,height),p(next,right,height),p(next,left,height)],up,colorAt(s),[s,s,next,next]);
  }
 }
-const deck=[],wallFaces=[],wallCaps=[],arches=[],details=[];
+const deck=[],wallFaces=[],wallCaps=[],details=[];
 const half=P.HALF;
 strip(deck,-6,P.END+6,-half,half,0,s=>{
  const light=.62+.055*Math.sin(s*.47);
@@ -135,16 +138,8 @@ for(let j=0;j<2;j++)for(let i=0;i<14;i++){
  const left=-half+i*half/7,right=left+half/7,s=P.END+j*.36;
  quad(details,[P.point(s,left,.026),P.point(s,right,.026),P.point(s+.36,right,.026),P.point(s+.36,left,.026)],up,(i+j)%2?[.14,.12,.23]:[.98,.97,1]);
 }
-for(const [s,shade] of [[20,1],[57,2],[93,3],[104.5,4]]){
- const px=a=>4.12*Math.cos(a),py=a=>4.12*Math.sin(a)-.15;
- for(let i=0;i<30;i++){
-  const a=Math.PI*i/30,b=Math.PI*(i+1)/30,p=P.point,thick=s>100?.24:.12;
-  quad(arches,[p(s,px(a),py(a)),p(s,px(b),py(b)),p(s,px(b)*.98,py(b)-thick),p(s,px(a)*.98,py(a)-thick)],[0,.35,-.94],palette[shade]);
-  quad(arches,[p(s,px(a),py(a)),p(s,px(b),py(b)),p(s+.3,px(b),py(b)),p(s+.3,px(a),py(a))],up,[.7,.72,.8]);
- }
-}
 const trackMesh=mesh(deck),wallMesh=mesh(wallFaces),railMesh=mesh(wallCaps);
-const archMesh=mesh(arches),detailMesh=mesh(details);
+const detailMesh=mesh(details);
 function sphere(){
  const v=[];
  const point=(i,j)=>{const a=i*Math.PI/16,b=j*Math.PI*2/24;return [Math.sin(a)*Math.cos(b),Math.cos(a),Math.sin(a)*Math.sin(b)];};
@@ -244,7 +239,7 @@ function render(){
  gl.uniform3fv(uniforms.Right,right);gl.uniform3fv(uniforms.Up,vertical);
  gl.uniform1f(uniforms.Aspect,width/height);
  draw(trackMesh,[0,0,0],1,.25,.83);
- draw(detailMesh);draw(archMesh,[0,0,0],1,1,.88);
+ draw(detailMesh);
  const effects=[];
  function paintObstacle(obstacle,i,hits,glow){
   const beat=reducedMotion?.5:.5+.5*Math.sin(world.time*4+i*1.3);
