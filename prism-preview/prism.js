@@ -19,21 +19,43 @@ function shader(type,source){
  return object;
 }
 const precision=gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT).precision?'highp':'mediump';
+// Both the track shader and the marbles use the same obstacle dimensions.
+const glNumber=n=>Number(n).toFixed(4);
+function moundShader(obstacle,center){
+ const {s,width,length,height}=obstacle;
+ return `relief+=mound(vec2(${center},${glNumber(s)}),vec2(${glNumber(width)},${glNumber(length)}),${glNumber(height)});`;
+}
+const mounds=[
+ ...P.pins.map(pin=>moundShader(pin,glNumber(pin.x))),
+ ...P.gates.map((gate,index)=>moundShader(gate,index===0?'uGateCenters.x':'uGateCenters.y'))
+].join('\n');
 const program=gl.createProgram();
 gl.attachShader(program,shader(gl.VERTEX_SHADER,`
  precision ${precision} float;
  attribute vec3 aPos,aNormal,aColor;
- attribute float aDistance;
+ attribute vec2 aTrack;
+ uniform vec2 uGateCenters;
  uniform vec3 uEye,uRight,uUp,uAhead,uOffset;
  uniform float uAspect,uScale;
  varying vec3 vPos,vNormal,vColor;
- varying float vDepth,vDistance;
+ varying float vDepth,vDistance,vRelief;
+ vec3 mound(vec2 center,vec2 radius,float height){
+  vec2 q=(aTrack-center)/radius;
+  float falloff=max(0.,1.-dot(q,q));
+  return vec3(-4.*height*falloff*q/radius,height*falloff*falloff);
+ }
  void main(){
   vPos=aPos*uScale+uOffset;
-  vNormal=aNormal;vColor=aColor;
+  vec3 relief=vec3(0.);
+  if(abs(aTrack.x)<3.59){
+   ${mounds}
+  }
+  vPos.y+=relief.z;
+  vNormal=aNormal+vec3(-relief.x,0.,-relief.y);
+  vColor=aColor;vRelief=relief.z;
   vec3 d=vPos-uEye;
   vec3 view=vec3(dot(d,uRight),dot(d,uUp),dot(d,uAhead));
-  vDepth=view.z;vDistance=aDistance;
+  vDepth=view.z;vDistance=aTrack.y;
   gl_Position=vec4(view.x*1.28/uAspect,view.y*1.28,view.z*1.001-.14,view.z);
  }
 `));
@@ -44,7 +66,7 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
  uniform sampler2D uImage;
  uniform float uMaterial,uAlpha;
  varying vec3 vPos,vNormal,vColor;
- varying float vDepth,vDistance;
+ varying float vDepth,vDistance,vRelief;
  void main(){
   vec3 n=normalize(vNormal);
   vec3 light=normalize(vec3(-.45,.88,-.35));
@@ -61,8 +83,7 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
    vec4 face=texture2D(uImage,uv);
    vec3 body=mix(uTint,face.rgb,smoothstep(.18,.92,face.a)*smoothstep(.12,.48,abs(local.z)));
    rgb=body*(.67+.38*diffuse)+rim*.23+shine*.26;
-  }else if(uMaterial>1.1){
-   rgb=mix(vColor*.61,uTint,.68)+shine*.21+rim*.14;
+
   }else if(uMaterial>.5){
    rgb=vColor*(.82+.18*diffuse)+vec3(.14)*rim;
   }else if(uMaterial>.1){
@@ -72,7 +93,9 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
    float stripe=smoothstep(.04,.08,phase)*(1.-smoothstep(.17,.22,phase));
    float fine=smoothstep(.27,.30,phase)*(1.-smoothstep(.33,.37,phase));
    float detail=1.-smoothstep(20.,40.,vDepth);
-   rgb+=vec3(.91,1.,1.13)*(satin+detail*(stripe*.077+fine*.035));
+   float inlay=1.-smoothstep(.07,.27,vRelief);
+   rgb+=vec3(.91,1.,1.13)*(satin+detail*inlay*(stripe*.077+fine*.035));
+   rgb=mix(rgb,rgb*vec3(.90,.96,1.07)+shine*.21,smoothstep(0.,.35,vRelief));
   }
   float haze=smoothstep(27.,78.,vDepth);
   gl_FragColor=vec4(mix(rgb,vec3(.021,.020,.034),haze),uAlpha*(1.-haze*.35));
@@ -81,29 +104,27 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
 gl.linkProgram(program);
 if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
 gl.useProgram(program);
-const attrs=['aPos','aNormal','aColor','aDistance'].map(name=>gl.getAttribLocation(program,name));
-const uniforms=Object.fromEntries(['Eye','Right','Up','Ahead','Offset','Aspect','Scale','Tint','Image','Material','Alpha','Roll'].map(name=>[name,gl.getUniformLocation(program,'u'+name)]));
+const attrs=['aPos','aNormal','aColor','aTrack'].map(name=>gl.getAttribLocation(program,name));
+const uniforms=Object.fromEntries(['Eye','Right','Up','Ahead','Offset','Aspect','Scale','Tint','Image','Material','Alpha','Roll','GateCenters'].map(name=>[name,gl.getUniformLocation(program,'u'+name)]));
 attrs.forEach(loc=>gl.enableVertexAttribArray(loc));
 gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
 gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
 gl.clearColor(.02,.019,.031,1);
 
 const up=[0,1,0],white=[1,1,1];
-const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const pinGlow=[.66,.86,1],gateGlow=[1,.68,.90];
-function vertex(list,point,normal,color,distance=0){list.push(...point,...normal,...color,distance);}
-function quad(list,points,normal,color,distances=[]){
- for(const i of [0,1,2,0,2,3])vertex(list,points[i],normal,color,distances[i]);
+function vertex(list,point,normal,color,track=[P.HALF+1,0]){list.push(...point,...normal,...color,...track);}
+function quad(list,points,normal,color,tracks=[]){
+ for(const i of [0,1,2,0,2,3])vertex(list,points[i],normal,color,tracks[i]);
 }
 function mesh(vertices){
  const buffer=gl.createBuffer();
  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
- return {buffer,count:vertices.length/10};
+ return {buffer,count:vertices.length/11};
 }
 function draw(m,offset=[0,0,0],scale=1,material=0,alpha=1,tint=white){
  gl.bindBuffer(gl.ARRAY_BUFFER,m.buffer);
- attrs.forEach((loc,i)=>gl.vertexAttribPointer(loc,i===3?1:3,gl.FLOAT,false,40,i*12));
+ attrs.forEach((loc,i)=>gl.vertexAttribPointer(loc,i===3?2:3,gl.FLOAT,false,44,i*12));
  gl.uniform3fv(uniforms.Offset,offset);gl.uniform1f(uniforms.Scale,scale);
  gl.uniform1f(uniforms.Material,material);gl.uniform1f(uniforms.Alpha,alpha);
  gl.uniform3fv(uniforms.Tint,tint);gl.drawArrays(gl.TRIANGLES,0,m.count);
@@ -111,15 +132,24 @@ function draw(m,offset=[0,0,0],scale=1,material=0,alpha=1,tint=white){
 function strip(list,start,end,left,right,height,colorAt){
  for(let s=start;s<end;s+=.35){
   const next=Math.min(s+.35,end),p=P.point;
-  quad(list,[p(s,left,height),p(s,right,height),p(next,right,height),p(next,left,height)],up,colorAt(s),[s,s,next,next]);
+  quad(list,[p(s,left,height),p(s,right,height),p(next,right,height),p(next,left,height)],up,colorAt(s));
  }
 }
 const deck=[],wallFaces=[],wallCaps=[],details=[];
 const half=P.HALF;
-strip(deck,-6,P.END+6,-half,half,0,s=>{
+const bumps=[...P.pins,...P.gates];
+for(let s=-6;s<P.END+6;s+=.24){
+ const next=Math.min(s+.24,P.END+6),p=P.point;
+ // Subdivide across the track only where the surface can be raised.
+ const columns=bumps.some(b=>s<b.s+b.length&&next>b.s-b.length)?32:1;
  const light=.62+.055*Math.sin(s*.47);
- return [light+.07,light+.075,light+.12];
-});
+ const color=[light+.07,light+.075,light+.12];
+ for(let i=0;i<columns;i++){
+  const left=-half+2*half*i/columns,right=-half+2*half*(i+1)/columns;
+  quad(deck,[p(s,left),p(s,right),p(next,right),p(next,left)],up,color,
+   [[left,s],[right,s],[right,next],[left,next]]);
+ }
+}
 for(const side of [-1,1]){
  for(let s=-6;s<P.END+6;s+=.35){
   const p=P.point,inner=side*half,outer=inner+side*.19,next=Math.min(s+.35,P.END+6);
@@ -129,10 +159,10 @@ for(const side of [-1,1]){
   quad(wallFaces,[p(s,outer,0),p(next,outer,0),p(next,outer,h),p(s,outer,h)],[side,0,0],[.69,.76,.83]);
   quad(wallCaps,[p(s,inner,h),p(s,outer,h),p(next,outer,h),p(next,inner,h)],up,[.94,.97,1]);
  }
- strip(details,8,P.END-3,side*2.92,side*2.95,.01,()=>[.81,.8,.88]);
+ strip(details,8,P.END-3,side*3.43,side*3.46,.01,()=>[.81,.8,.88]);
 }
 for(let s=5;s<P.END;s+=5){
- for(const x of [-2.96,2.96])quad(details,[P.point(s,x,.017),P.point(s,x+.13,.017),P.point(s+.12,x+.13,.017),P.point(s+.12,x,.017)],up,[1,.96,1]);
+ for(const x of [-3.46,3.32])quad(details,[P.point(s,x,.017),P.point(s,x+.13,.017),P.point(s+.12,x+.13,.017),P.point(s+.12,x,.017)],up,[1,.96,1]);
 }
 for(let j=0;j<2;j++)for(let i=0;i<14;i++){
  const left=-half+i*half/7,right=left+half/7,s=P.END+j*.36;
@@ -149,23 +179,7 @@ function sphere(){
  }
  return mesh(v);
 }
-function gateMesh(){
- const v=[],x=1.15,y=.16,z=.14;
- quad(v,[[-x,0,-z],[x,0,-z],[x,y*2,-z],[-x,y*2,-z]],[0,0,-1],[.73,.69,.87]);
- quad(v,[[-x,y*2,-z],[x,y*2,-z],[x,y*2,z],[-x,y*2,z]],up,[.98,.92,1]);
- quad(v,[[-x,0,z],[x,0,z],[x,y*2,z],[-x,y*2,z]],[0,0,1],[.75,.72,.86]);
- return mesh(v);
-}
-function haloMesh(){
- const vertices=[];
- for(let i=0;i<32;i++){
-  const a=i*Math.PI/16,b=(i+1)*Math.PI/16;
-  const point=(angle,r)=>[r*Math.cos(angle),0,r*Math.sin(angle)];
-  quad(vertices,[point(a,.91),point(a,1),point(b,1),point(b,.91)],up,white);
- }
- return mesh(vertices);
-}
-const orb=sphere(),slider=gateMesh(),halo=haloMesh();
+const orb=sphere();
 const art=P.names.map(n=>'../assets/marble-'+n.toLowerCase()+'.svg');
 const tint=P.colors.map(c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255));
 const images=art.map((src,i)=>{
@@ -238,43 +252,24 @@ function render(){
  gl.uniform3fv(uniforms.Eye,camera);gl.uniform3fv(uniforms.Ahead,ahead);
  gl.uniform3fv(uniforms.Right,right);gl.uniform3fv(uniforms.Up,vertical);
  gl.uniform1f(uniforms.Aspect,width/height);
+ gl.uniform2f(uniforms.GateCenters,...P.gates.map(g=>P.gateX(g,world.time)));
  draw(trackMesh,[0,0,0],1,.25,.83);
  draw(detailMesh);
- const effects=[];
- function paintObstacle(obstacle,i,hits,glow){
-  const beat=reducedMotion?.5:.5+.5*Math.sin(world.time*4+i*1.3);
-  const elapsed=world.time-hits[i];
-  const hit=reducedMotion?0:clamp(1-elapsed/.40,0,1);
-  const tint=interpolate(glow,white,.16*beat+.55*hit);
-  const isGate=obstacle.r===undefined;
-  const x=isGate?P.gateX(obstacle,world.time):obstacle.x;
-  if(isGate){
-   draw(slider,P.point(obstacle.s,x,.105),1,1.3,1,tint);
-   for(const side of [-1,1])draw(orb,P.point(obstacle.s,x+side*1.14,.26),.19,1.3,1,tint);
-  }else{
-   draw(orb,P.point(obstacle.s,x,obstacle.r*.75),obstacle.r,1.3,1,tint);
-  }
-  const radius=isGate?1.32:obstacle.r+.23;
-  effects.push({at:P.point(obstacle.s,x,.10),radius,opacity:.24+.16*beat,tint});
-  if(hit>0)effects.push({at:P.point(obstacle.s,x,.13),radius:radius+.65*(1-hit),opacity:.72*hit,tint});
- }
- P.pins.forEach((p,i)=>paintObstacle(p,i,world.pinHits,pinGlow));
- P.gates.forEach((g,i)=>paintObstacle(g,i,world.gateHits,gateGlow));
  for(const m of world.marbles){
   gl.bindTexture(gl.TEXTURE_2D,images[m.id]);
   const elapsed=world.time-m.lastImpact;
-  const hop=elapsed<.22?.115*Math.sin(Math.PI*elapsed/.22):0;
+  const hop=elapsed<.22?.055*Math.sin(Math.PI*elapsed/.22):0;
+  const height=P.BALL+P.bumpHeight(m.s,m.x,world.time)+hop;
   const readyRock=mode==='ready'&&m.id===selected?Math.sin(last*.004)*.14:0;
   gl.uniform2f(uniforms.Roll,m.roll+readyRock,m.sideRoll);
-  draw(orb,P.point(m.s,m.x,P.BALL+hop),P.BALL,2,1,tint[m.id]);
+  draw(orb,P.point(m.s,m.x,height),P.BALL,2,1,tint[m.id]);
  if(m.id===selected){
-   const point=P.point(m.s,m.x,P.BALL+hop);
+   const point=P.point(m.s,m.x,height);
    gl.depthMask(false);draw(orb,point,P.BALL+.025,1,.18);gl.depthMask(true);
   }
  }
- // Translucent glass is layered over the opaque marbles and obstacles.
+ // Translucent glass walls are layered over the marbles.
  gl.depthMask(false);
- for(const effect of effects)draw(halo,effect.at,effect.radius,1.3,effect.opacity,effect.tint);
  draw(wallMesh,[0,0,0],1,1,.28);
  draw(railMesh,[0,0,0],1,1,.83);
  gl.depthMask(true);

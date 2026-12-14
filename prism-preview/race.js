@@ -4,10 +4,11 @@ const END=104, HALF=3.6, BALL=.34, STEP=1/120;
 const names=['Sunny','Pink','Blue','Lilac','Red','Orange','Mint'];
 const colors=['#ffd575','#f37ed0','#7ed7fe','#b49aff','#ff6e84','#fa9d5e','#78deae'];
 const pins=[
- {s:29,x:-1.6,r:.44},{s:31,x:1.35,r:.44},{s:33,x:-.3,r:.43},
- {s:66,x:1.65,r:.5},{s:68,x:-1.4,r:.5},{s:70,x:.4,r:.5}
-];
-const gates=[{s:43,phase:.5},{s:79,phase:3}];
+ {s:29,x:-1.6},{s:31,x:1.35},{s:33,x:-.3},
+ {s:66,x:1.65},{s:68,x:-1.4},{s:70,x:.4}
+].map(pin=>({...pin,width:.9,length:1.19,height:.46}));
+const gates=[{s:43,phase:.5},{s:79,phase:3}]
+ .map(gate=>({...gate,width:1.38,length:1.35,height:.44}));
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
 const mix=(a,b,t)=>a+(b-a)*t;
 const trackX=s=>4.1*Math.sin(s*.066)-3.1*Math.sin(s*.128);
@@ -19,6 +20,17 @@ function point(s,x=0,h=0){
  return [trackX(s)+Math.cos(heading)*x,trackY(s)+x*Math.sin(tilt)+h,s-Math.sin(heading)*x];
 }
 function gateX(gate,t){return 1.95*Math.sin(t*1.8+gate.phase);}
+function profile(obstacle,s,x,center){
+ const across=(x-center)/obstacle.width;
+ const along=(s-obstacle.s)/obstacle.length;
+ return Math.max(0,1-across*across-along*along);
+}
+function bumpHeight(s,x,time){
+ let height=0;
+ for(const pin of pins)height+=pin.height*profile(pin,s,x,pin.x)**2;
+ for(const gate of gates)height+=gate.height*profile(gate,s,x,gateX(gate,time))**2;
+ return height;
+}
 function create(seed){
  function random(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;}
  const order=names.map((_,i)=>i);
@@ -30,7 +42,6 @@ function create(seed){
  }));
  return {
   marbles,time:0,results:[],leaderChanges:0,leader:null,
-  pinHits:pins.map(()=>-Infinity),gateHits:gates.map(()=>-Infinity)
  };
 }
 function step(w,dt=STEP){
@@ -46,18 +57,18 @@ function step(w,dt=STEP){
   m.x+=m.vx*dt;
   m.s+=m.v*dt;
   for(const [i,p] of pins.entries()){
-   const dx=m.x-p.x,ds=m.s-p.s,reach=p.r+BALL;
-   if(i===m.lastPin||ds*ds+dx*dx>=reach*reach)continue;
+   const dx=m.x-p.x;
+   if(i===m.lastPin||profile(p,m.s,m.x,p.x)<.32)continue;
    m.lastPin=i;
-   m.lastImpact=w.pinHits[i]=w.time;
+   m.lastImpact=w.time;
    m.v*=.73;
    m.vx+=(Math.sign(dx)||1)*2;
   }
   for(const [i,g] of gates.entries()){
-   const dx=m.x-gateX(g,w.time);
-   if(i===m.lastGate||Math.abs(m.s-g.s)>.38||Math.abs(dx)>1.34)continue;
+   const center=gateX(g,w.time),dx=m.x-center;
+   if(i===m.lastGate||profile(g,m.s,m.x,center)<.26)continue;
    m.lastGate=i;
-   m.lastImpact=w.gateHits[i]=w.time;
+   m.lastImpact=w.time;
    m.v*=.51;
    m.vx+=(Math.sign(dx)||1)*2.4;
   }
@@ -83,7 +94,7 @@ function step(w,dt=STEP){
  if(w.leader!==null&&w.leader!==lead.id)w.leaderChanges++;
  w.leader=lead.id;
 }
-const api={END,HALF,BALL,STEP,names,colors,pins,gates,point,gateX,create,step};
+const api={END,HALF,BALL,STEP,names,colors,pins,gates,point,gateX,bumpHeight,create,step};
 if(typeof module!=='undefined')module.exports=api;
 else root.PrismRace=api;
 })(typeof window==='undefined'?globalThis:window);
