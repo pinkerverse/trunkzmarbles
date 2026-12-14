@@ -6,6 +6,7 @@ const $=id=>document.getElementById(id),canvas=$('scene'),ctx=canvas.getContext(
 const keys=['sunny','pink','blue','lilac','red','orange','mint'];
 const sprites=keys.map(key=>{const im=new Image();im.src=`./assets/marble-${key}.svg`;return im;});
 let world,mode='loading',chosen=-1,camera=0,cameraTarget=0,goTime=0,countdown=0,lastBeat=0;
+let vortexCameraUntil=null;
 let lastFrame=0,accumulator=0,audio=null,previousFamily=-1,raceNumber=0;
 const courseQueue=[];
 const status=s=>$('status').textContent=s;
@@ -26,7 +27,7 @@ if(!courseQueue.length){
  }
 }
 const family=courseQueue.pop();previousFamily=family;
-world=P.create(seed,family);camera=0;cameraTarget=0;goTime=0;countdown=0;lastBeat=0;accumulator=0;raceNumber++;
+world=P.create(seed,family);camera=0;cameraTarget=0;vortexCameraUntil=null;goTime=0;countdown=0;lastBeat=0;accumulator=0;raceNumber++;
 chosen=-1;$('start').textContent='START RACE';setMode('ready');status('Pick a marble. Which one will win?');
 $('picks').replaceChildren(...world.marbles.map(p=>{const b=document.createElement('button');b.style.left=`${(p.x+COURSE_OFFSET-27)/W*100}%`;b.style.top=`${(p.y-28)/H*100}%`;b.setAttribute('aria-label',`Pick ${p.name}`);b.setAttribute('aria-pressed','false');b.addEventListener('click',()=>select(p.id));return b;}));
 }
@@ -48,7 +49,17 @@ function update(dt){
  if(mode!=='racing')return;
  goTime+=dt;P.step(world,dt);
  const leader=world.finishers.length?FINISH:Math.max(...world.marbles.map(p=>p.y));
- cameraTarget=Math.max(cameraTarget,clamp(leader-380,0,FINISH-500));camera+=(cameraTarget-camera)*(1-Math.exp(-dt*7.5));
+ const bowlY=world.vortex.y;
+ const frameBowl=leader>=bowlY-65&&(vortexCameraUntil===null||world.time<vortexCameraUntil);
+ if(frameBowl&&vortexCameraUntil===null&&world.marbles.some(p=>p.vortexPassed)){
+  vortexCameraUntil=world.time+1.05;
+ }
+ // Let the bowl settle in the frame, hold it through the first drops, then ease back to the race.
+ const followTarget=clamp(leader-380,0,FINISH-500);
+ const target=frameBowl?bowlY-195:followTarget;
+ const sensitivity=frameBowl?4:Math.abs(target-camera)>130?3.2:7.5;
+ cameraTarget=Math.max(cameraTarget,target);
+ camera+=(cameraTarget-camera)*(1-Math.exp(-dt*sensitivity));
  // End at the third real crossing. No wait for stragglers or collection animation.
  if(world.done)results();
 }
@@ -226,7 +237,7 @@ function paintVortex(bowl){
  ctx.strokeStyle='#8899b280';
  ctx.stroke();
 
- const phase=reducedMotion?0:world.time*bowl.direction*1.1;
+ const phase=reducedMotion?0:world.time*bowl.direction*.48;
  for(let arm=0;arm<3;arm++){
   ctx.beginPath();
   for(let i=0;i<=40;i++){
@@ -325,6 +336,6 @@ function resize(){const rect=canvas.getBoundingClientRect(),d=Math.min(devicePix
 function draw(){resize();ctx.setTransform(canvas.width/W,0,0,canvas.height/H,COURSE_OFFSET*canvas.width/W,0);clearScene();if(!world){text('LOADING MARBLES',255,440,25);return;}if(mode==='results')podium();else{course();if(mode==='ready'||mode==='countdown')ready();if(mode==='countdown')countdownArt();if(mode==='racing'&&goTime<.65)goArt();}}
 function frame(now){const delta=lastFrame?Math.min((now-lastFrame)/1000,.05):0;lastFrame=now;accumulator+=delta;while(accumulator>=P.DT){update(P.DT);accumulator-=P.DT;}draw();if(new URLSearchParams(location.search).has('qa'))canvas.dataset.race=JSON.stringify(window.TRUNKZ_DEBUG.state());requestAnimationFrame(frame);}
 $('start').addEventListener('click',start);document.addEventListener('visibilitychange',()=>{lastFrame=0;accumulator=0;});
-window.TRUNKZ_DEBUG={state:()=>({version:23,mode,seed:world?.seed,family:world?.family,raceNumber,chosen,time:world?.time,podiumTime:world?.podiumTime,allFinishedAt:world?.allFinishedAt,springHits:world?.springHits,gatePresent:mode==='ready'||mode==='countdown',countdown,numberBottom:228+78*1.08/2,marbleTop:world?Math.min(...world.marbles.map(p=>p.y-p.r)):null,catchY:CATCH,camera,vortexY:world?.vortex.y,orbiting:world?.marbles.filter(p=>p.orbit).length,leadChanges:world?.leadChanges,contacts:world?.contacts,pairContacts:world?.pairContacts,results:world?.finishers.map(p=>p.name),crossings:world?.crossings,positions:world?.marbles.map(p=>({name:p.name,x:p.x,y:p.y,angle:p.angle,contacts:p.contacts,pegHits:p.pegHits,finished:p.finished}))})};
+window.TRUNKZ_DEBUG={state:()=>({version:24,mode,seed:world?.seed,family:world?.family,raceNumber,chosen,time:world?.time,podiumTime:world?.podiumTime,allFinishedAt:world?.allFinishedAt,springHits:world?.springHits,gatePresent:mode==='ready'||mode==='countdown',countdown,numberBottom:228+78*1.08/2,marbleTop:world?Math.min(...world.marbles.map(p=>p.y-p.r)):null,catchY:CATCH,camera,vortexY:world?.vortex.y,orbiting:world?.marbles.filter(p=>p.orbit).length,leadChanges:world?.leadChanges,contacts:world?.contacts,pairContacts:world?.pairContacts,results:world?.finishers.map(p=>p.name),crossings:world?.crossings,positions:world?.marbles.map(p=>({name:p.name,x:p.x,y:p.y,angle:p.angle,contacts:p.contacts,pegHits:p.pegHits,finished:p.finished}))})};
 draw();Promise.all(sprites.map(im=>im.decode())).then(()=>{newRace();requestAnimationFrame(frame);}).catch(()=>{status('Could not load the marble artwork. Please reopen the app online.');$('start').disabled=true;$('start').textContent='REOPEN TO LOAD';});
 })();

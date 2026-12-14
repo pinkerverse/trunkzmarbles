@@ -163,15 +163,15 @@ function movingSegments(world){
 // The bowl is a change of plane: flight pauses while each marble spirals inward.
 function enterVortex(p,vortex,time){
  const offset=p.x-vortex.x;
- if(time>=vortex.collectUntil)vortex.collectUntil=time+.75;
+ if(time>=vortex.collectUntil)vortex.collectUntil=time+1.4;
  const phase=clamp(offset/140,-.9,.9);
  const radialBias=Math.abs(offset)/135;
  const spinBias=clamp(p.vx*vortex.direction/300,-.8,.8);
  // Inside entries with a favorable tangent can reach the drain ahead of earlier arrivals.
- const lap=clamp(1.05+radialBias+spinBias,.65,2.2);
+ const lap=clamp(1.55+1.6*radialBias+1.45*spinBias,1,3.45);
  p.orbit={
   arrived:time,x:p.x,phase,
-  startsInward:vortex.collectUntil+.42,
+  startsInward:vortex.collectUntil+.60,
   lap,exitSide:Math.sign(offset+p.vx*.12)||vortex.direction
  };
 }
@@ -181,7 +181,7 @@ function vortexPose(p,vortex,time){
  const elapsed=time-orbit.arrived;
  const entry=clamp(elapsed/.24,0,1);
  const progress=clamp((time-orbit.startsInward)/orbit.lap,0,1);
- const angle=-Math.PI/2+orbit.phase+vortex.direction*(elapsed*3.7+2*progress);
+ const angle=-Math.PI/2+orbit.phase+vortex.direction*(elapsed*2.05+1.25*progress);
  // Hold a visible outer lap. Only the last part of a lap converges at the drain.
  const radius=(1-.12*Math.sin(Math.min(elapsed,1.1)*Math.PI/2))*(1-progress**2.6);
  const x=vortex.x+165*radius*Math.cos(angle);
@@ -191,7 +191,7 @@ function vortexPose(p,vortex,time){
   x:orbit.x+(x-orbit.x)*entry+orbit.exitSide*15*drop**2,
   y:vortex.y+114+(y-vortex.y-114)*entry+185*drop**2,
   scale:1-.42*progress+.42*drop,
-  roll:vortex.direction*elapsed*4
+  roll:vortex.direction*elapsed*2.5
  };
 }
 
