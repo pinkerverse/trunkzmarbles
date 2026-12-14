@@ -25,9 +25,13 @@ function create(seed){
  for(let i=6;i>0;i--){const j=Math.floor(random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
  const marbles=order.map((id,lane)=>({
   id,x:(lane-3)*.86,s:1,v:0,vx:(random()-.5)*.75,
-  drive:mix(2.65,3.12,random()),lastPin:-1,lastGate:-1,finished:false
+  drive:mix(2.65,3.12,random()),lastPin:-1,lastGate:-1,finished:false,
+  roll:0,sideRoll:0,lastImpact:-Infinity
  }));
- return {marbles,time:0,results:[],leaderChanges:0,leader:null};
+ return {
+  marbles,time:0,results:[],leaderChanges:0,leader:null,
+  pinHits:pins.map(()=>-Infinity),gateHits:gates.map(()=>-Infinity)
+ };
 }
 function step(w,dt=STEP){
  if(w.results.length>=3)return;
@@ -35,7 +39,7 @@ function step(w,dt=STEP){
  const crossed=[];
  for(const m of w.marbles){
   if(m.finished)continue;
-  const prev=m.s;
+  const prev=m.s,previousX=m.x;
   const slope=(trackY(m.s-.2)-trackY(m.s+.2))/.4;
   m.v=clamp(m.v+(m.drive+slope*5.1-m.v*.31)*dt,1.4,11);
   m.vx+=(Math.sin(bank(m.s))*-4.4-m.vx*.75)*dt;
@@ -45,6 +49,7 @@ function step(w,dt=STEP){
    const dx=m.x-p.x,ds=m.s-p.s,reach=p.r+BALL;
    if(i===m.lastPin||ds*ds+dx*dx>=reach*reach)continue;
    m.lastPin=i;
+   m.lastImpact=w.pinHits[i]=w.time;
    m.v*=.73;
    m.vx+=(Math.sign(dx)||1)*2;
   }
@@ -52,10 +57,14 @@ function step(w,dt=STEP){
    const dx=m.x-gateX(g,w.time);
    if(i===m.lastGate||Math.abs(m.s-g.s)>.38||Math.abs(dx)>1.34)continue;
    m.lastGate=i;
+   m.lastImpact=w.gateHits[i]=w.time;
    m.v*=.51;
    m.vx+=(Math.sign(dx)||1)*2.4;
   }
   if(Math.abs(m.x)>HALF-BALL){m.x=Math.sign(m.x)*(HALF-BALL);m.vx*=-.65;}
+  // Tie the visual roll to travel, with a slower turn rate so the face stays legible.
+  m.roll+=(m.s-prev)/BALL*.42;
+  m.sideRoll+=(m.x-previousX)/BALL*.62;
   if(m.s>=END){m.finished=true;m.s=END+(m.s-END)*.5;crossed.push({m,at:(END-prev)/(m.v*dt)});}
  }
  for(let i=0;i<7;i++)for(let j=i+1;j<7;j++){

@@ -21,13 +21,13 @@ canvas{width:100%;height:100%;display:block}button{font:inherit;color:inherit;cu
 </head>
 <body>
 <main id="app" aria-label="Prism Run 3D marble race">
- <canvas id="scene" role="img" aria-label="A three-dimensional frosted glass track with rainbow edges and colorful TRUNKZ marbles"></canvas>
+ <canvas id="scene" role="img" aria-label="A three-dimensional frosted glass track with low glass walls and illuminated obstacles and colorful TRUNKZ marbles"></canvas>
  <div class="hud" id="hud" hidden><div class="brand">TRUNKZ<span>PRISM RUN</span></div><div class="race"><i id="leaderDot"></i><span id="leader"></span></div><div class="progress"><i id="progress"></i></div></div>
  <div class="count" id="count" aria-hidden="true" hidden></div>
  <section class="panel" id="pickPanel"><div class="eyebrow">TRUNKZ · PRISM RUN</div><h1>Pick your marble</h1><div class="picks" id="picks"></div><button class="action" id="start" disabled>Loading glass track…</button></section>
  <section class="panel" id="result" hidden><div class="eyebrow">FINAL STANDINGS</div><h1 id="resultTitle"></h1><div class="podium" id="podium"></div><button class="action" id="again">Race again</button></section>
 </main>
-<script src="./race.js"></script>
-<script src="./prism.js"></script>
+<script src="./race.js?v=2"></script>
+<script src="./prism.js?v=2"></script>
 </body>
 </html>
