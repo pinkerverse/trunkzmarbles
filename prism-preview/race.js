@@ -12,7 +12,7 @@ const pins=[
 ].map(pin=>({...pin,width:.9,length:1.19,height:.46}));
 const gates=[{s:43,phase:.5},{s:79,phase:3}]
  .map(gate=>({...gate,width:1.38,length:1.35,height:.44}));
-const vortex={s:55.7,entry:51.3,lip:60.6,exit:63.55,width:3.42,length:4.15,depth:1.4,hole:.72,drop:2.23};
+const vortex={s:55.7,entry:51.3,lip:60.6,exit:61.05,width:3.42,length:4.15,depth:1.4,hole:.72,drop:2.23};
 const boosts=[
  {start:22.1,end:25.1,x:1.32,half:1.25},
  {start:88.5,end:91.8,x:-1.32,half:1.25},
@@ -32,6 +32,11 @@ function trackX(s){
  const extra=Math.max(0,s-102);
  const blend=1-Math.exp(-extra*.052);
  return 4.1*Math.sin(s*.066)-3.1*Math.sin(s*.128)+blend*(3.1*Math.sin(extra*.094)+2.5*Math.sin(extra*.039));
+}
+function trackCurvature(s){
+ const center=trackX(s),back=trackX(s-.2),ahead=trackX(s+.2);
+ const tangent=(ahead-back)/.4;
+ return (ahead+back-2*center)/(.04*(1+tangent*tangent)**1.5);
 }
 function lowerDeck(s){
  if(s<vortex.lip)return 0;
@@ -74,14 +79,14 @@ function chuteSurface(s){
 function chuteHalfWidth(s){
  return mix(.8,HALF,clamp((s-vortex.s)/(vortex.lip-vortex.s),0,1)**1.65);
 }
-const INLET_TIME=.42, DRAIN_GRAVITY=19;
+const INLET_TIME=.37, DRAIN_GRAVITY=19;
 const RIM=.91, DRAIN_RADIUS=.105;
 function enterVortex(w,m){
  const angle=-Math.PI/2+clamp(m.x/vortex.width,-1,1)*.84+.25;
  const radius=.77+.11*Math.abs(m.x)/vortex.width;
  const momentum=clamp(m.v*.137+m.vx*.09,.76,1.47)*radius**2;
  // Entering across the slope scrubs more speed than arriving tangent to the rim.
- const drag=clamp(1.06-m.vx*.12-m.x*.095,.70,1.46);
+ const drag=1.1*clamp(1.06-m.vx*.12-m.x*.095,.70,1.46);
  m.orbit={
   entryX:m.x,entryS:m.s,entryVX:m.vx,entryVS:m.v,
   arrival:w.time,angle,radius,radialSpeed:-.10,momentum,
@@ -125,8 +130,8 @@ function moveThroughVortex(w,m,dt){
   if(o.readyAt===undefined){
    // Gravity pulls along the bowl's slope. Angular momentum keeps the marble
    // on the outer bank until friction slows it enough to reach the drain.
-   const slope=4.7*radius*(1-radius*radius);
-   o.radialSpeed+=(radius*angularSpeed**2-slope-1.5*o.radialSpeed)*dt;
+   const slope=8.4*radius*(1-radius*radius);
+   o.radialSpeed+=(radius*angularSpeed**2-slope-1.12*o.radialSpeed)*dt;
    o.radius=clamp(radius+o.radialSpeed*dt,DRAIN_RADIUS,RIM);
    if(o.radius===RIM&&o.radialSpeed>0)o.radialSpeed*=-.32;
    o.momentum*=Math.exp(-o.drag*dt);
@@ -141,7 +146,7 @@ function moveThroughVortex(w,m,dt){
  if(d.grounded){
   const slope=chuteSlope(d.s,d.x);
   d.vs+=(DRAIN_GRAVITY*slope/(1+slope*slope)-.22*d.vs)*dt;
-  d.vx+=(Math.sin(bank(d.s))*-3.1-1.1*d.vx)*dt;
+  d.vx+=(-3.1*Math.sin(bank(d.s))-.64*trackCurvature(d.s)*d.vs**2-1.1*d.vx)*dt;
   d.s+=d.vs*dt;
   const limit=chuteHalfWidth(d.s)-BALL;
   d.x=clamp(d.x+d.vx*dt,-limit,limit);
@@ -303,7 +308,7 @@ function step(w,dt=STEP,coast=false){
    const ready=orbit.readyAt;
    if(ready<earliest){next=orbit;earliest=ready;}
   }
-  if(next&&w.time>=earliest){startDrain(next);w.nextVortexExit=w.time+.34;}
+  if(next&&w.time>=earliest){startDrain(next);w.nextVortexExit=w.time+.26;}
  }
  const crossed=[];
  for(const m of w.marbles){
@@ -320,7 +325,8 @@ function step(w,dt=STEP,coast=false){
   const slope=(trackY(m.s-.2)-trackY(m.s+.2))/.4;
   const boosted=w.time<m.boostUntil;
   m.v=clamp(m.v+(m.drive+slope*5.1-m.v*.31+(boosted?5.5:0))*dt,1.4,boosted?15.7:11);
-  m.vx+=(Math.sin(bank(m.s))*-4.4-m.vx*.75)*dt;
+  // Momentum carries the marble toward the outside of a turn as the track bends beneath it.
+  m.vx+=(-4.4*Math.sin(bank(m.s))-.64*trackCurvature(m.s)*m.v**2-m.vx*.75)*dt;
   m.x+=m.vx*dt;
   m.s+=m.v*dt;
   const jump=jumps[m.jumpsLanded];

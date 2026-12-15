@@ -37,7 +37,7 @@ gl.attachShader(program,shader(gl.VERTEX_SHADER,`
  attribute vec2 aTrack;
  uniform vec2 uGateCenters;
  uniform vec3 uEye,uRight,uUp,uAhead,uOffset;
- uniform float uAspect,uScale,uPixelRatio;
+ uniform float uAspect,uScale,uPixelRatio,uMaterial;
  varying vec3 vPos,vNormal,vColor;
  varying float vDepth,vDistance,vRelief,vLane;
  vec3 mound(vec2 center,vec2 radius,float height){
@@ -48,7 +48,7 @@ gl.attachShader(program,shader(gl.VERTEX_SHADER,`
  void main(){
   vPos=aPos*uScale+uOffset;
   vec3 relief=vec3(0.);
-  if(abs(aTrack.x)<3.59){
+  if(uMaterial<2.5&&abs(aTrack.x)<3.59){
    ${mounds}
   }
   vPos.y+=relief.z;
@@ -70,6 +70,13 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
  varying vec3 vPos,vNormal,vColor;
  varying float vDepth,vDistance,vRelief,vLane;
  void main(){
+  if(uMaterial>2.5){
+   float distanceFromHole=length(vec2(vLane,vDistance-${glNumber(P.vortex.s)}));
+   if(uTint.x>0.&&distanceFromHole<${glNumber(P.vortex.hole)})discard;
+   float fade=1.-smoothstep(.08,1.,length(vColor.xy));
+   gl_FragColor=vec4(.021,.025,.042,vColor.z*fade*fade);
+   return;
+  }
   if(uMaterial<-.5){
    float r=length(gl_PointCoord-.5)*2.;
    float glow=1.-smoothstep(.15,1.,r);
@@ -123,6 +130,7 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
    rgb=mix(rgb,vec3(.55,.61,.69),polishedRim*.43);
    rgb+=vec3(.91,1.,1.13)*(satin+detail*inlay*(stripe*.077+fine*.035));
    rgb=mix(rgb,rgb*vec3(.90,.96,1.07)+shine*.21,smoothstep(0.,.35,vRelief));
+   opacity*=.5;
   }
   float haze=smoothstep(27.,78.,vDepth);
   gl_FragColor=vec4(mix(rgb,vec3(.021,.020,.034),haze),opacity*(1.-haze*.35));
@@ -262,6 +270,7 @@ function drainGeometry(){
 
 const trackMesh=mesh(deck),wallMesh=mesh(wallFaces),railMesh=mesh(wallCaps);
 const detailMesh=mesh(details),pads=boostGeometry(),drain=drainGeometry(),jumpEdges=jumpTrim();
+const shadowMesh=mesh([]);
 function sphere(){
  const v=[];
  const point=(i,j)=>{const a=i*Math.PI/16,b=j*Math.PI*2/24;return [Math.sin(a)*Math.cos(b),Math.cos(a),Math.sin(a)*Math.sin(b)];};
@@ -396,6 +405,38 @@ function paintMarble(m,trace){
 function belowDeck(trace){
  return trace.surface!==undefined&&trace.s<P.vortex.lip;
 }
+function paintShadows(positions,onChute){
+ const vertices=[];
+ for(const {marble,trace} of positions){
+  if(marble.flight||belowDeck(trace)!==onChute)continue;
+  const {s,x}=trace;
+  const ground=onChute?P.chuteSurface(s):P.bumpHeight(s,x,world.time);
+  const lift=Math.max(0,(trace.surface??ground)-ground);
+  const opacity=.43*(1-clamp(lift/.8,0,1));
+  if(opacity===0)continue;
+  const radius=P.BALL*(1.75+lift);
+  // Sample the surface around the ball so the shadow follows the bank and bowl.
+  for(const u of [-1,0])for(const v of [-1,0]){
+   const corners=[[u,v],[u+1,v],[u+1,v+1],[u,v+1]];
+   for(const i of [0,1,2,0,2,3]){
+    const [a,b]=corners[i];
+    let along=s+b*radius;
+    if(!onChute)along=s<P.vortex.lip?Math.min(along,upperEnd):Math.max(along,P.vortex.lip);
+    const width=onChute?P.chuteHalfWidth(along):P.HALF;
+    const lane=clamp(x+a*radius,-width,width);
+    const height=onChute?P.chuteSurface(along):P.bumpHeight(along,lane,world.time);
+    vertex(vertices,P.point(along,lane,height+.016),up,[a,b,opacity],[lane,along]);
+   }
+  }
+ }
+ if(!vertices.length)return;
+ gl.bindBuffer(gl.ARRAY_BUFFER,shadowMesh.buffer);
+ gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.DYNAMIC_DRAW);
+ shadowMesh.count=vertices.length/11;
+ gl.depthMask(false);
+ draw(shadowMesh,[0,0,0],1,3,1,[onChute?0:1,0,0]);
+ gl.depthMask(true);
+}
 function render(){
  const d=Math.min(2,devicePixelRatio||1);
  const width=Math.round(canvas.clientWidth*d),height=Math.round(canvas.clientHeight*d);
@@ -407,8 +448,9 @@ function render(){
  gl.uniform1f(uniforms.Aspect,width/height);gl.uniform1f(uniforms.PixelRatio,d);
  gl.uniform2f(uniforms.GateCenters,...P.gates.map(g=>P.gateX(g,world.time)));
  const positions=world.marbles.map(marble=>({marble,trace:marble.orbit?P.vortexPose(marble,world.time):marble}));
- draw(drain.chute);draw(drain.throat);
+ draw(drain.chute,[0,0,0],1,0,.5);draw(drain.throat,[0,0,0],1,0,.5);
  // Composite the lower marbles first so the glass can transmit their color.
+ paintShadows(positions,true);
  for(const {marble,trace} of positions){
   if(belowDeck(trace))paintMarble(marble,trace);
  }
@@ -416,13 +458,14 @@ function render(){
  draw(detailMesh);draw(jumpEdges,[0,0,0],1,1);
  draw(pads.base,[0,0,0],1,1,.86);
  draw(pads.arrows,[0,0,0],1,1);
+ paintShadows(positions,false);
  for(const {marble,trace} of positions){
   if(!belowDeck(trace))paintMarble(marble,trace);
  }
  // Translucent glass walls are layered over the marbles.
  gl.depthMask(false);
- draw(wallMesh,[0,0,0],1,1,.28);
- draw(railMesh,[0,0,0],1,1,.83);
+ draw(wallMesh,[0,0,0],1,1,.14);
+ draw(railMesh,[0,0,0],1,1,.415);
  gl.depthMask(true);
  if(mode==='racing')fireworks();
 }
