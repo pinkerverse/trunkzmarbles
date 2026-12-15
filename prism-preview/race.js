@@ -148,6 +148,68 @@ function moveThroughVortex(w,m,dt){
  w.vortexExits.push(m.id);
 }
 
+function bowlBody(orbit){
+ const {angle,radius,radialSpeed,momentum}=orbit;
+ const cos=Math.cos(angle),sin=Math.sin(angle);
+ const tangential=momentum/radius;
+ const position=bowlPoint(radius,angle);
+ return {
+  orbit,...position,
+  vx:vortex.width*(radialSpeed*cos-tangential*sin),
+  vs:vortex.length*(radialSpeed*sin+tangential*cos)
+ };
+}
+
+function storeBowlBody(body,time){
+ const {orbit,x,s,vx,vs}=body;
+ const u=x/vortex.width,v=(s-vortex.s)/vortex.length;
+ const angle=Math.atan2(v,u);
+ const radius=clamp(Math.hypot(u,v),.045,RIM);
+ const cos=Math.cos(angle),sin=Math.sin(angle);
+ const dx=vx/vortex.width,ds=vs/vortex.length;
+ orbit.angle=angle;
+ orbit.radius=radius;
+ orbit.radialSpeed=cos*dx+sin*ds;
+ if(radius===RIM&&orbit.radialSpeed>0)orbit.radialSpeed*=-.32;
+ orbit.momentum=radius*(cos*ds-sin*dx);
+ // Marbles at the lip of the hole can be knocked back onto the bowl.
+ if(radius<=DRAIN_RADIUS)orbit.readyAt??=time;
+ else if(radius>DRAIN_RADIUS+.015)orbit.readyAt=undefined;
+}
+
+function collideInBowl(w){
+ const bodies=[];
+ for(const m of w.marbles){
+  if(m.orbit&&m.orbit.release===undefined&&w.time-m.orbit.arrival>=INLET_TIME){
+   bodies.push(bowlBody(m.orbit));
+  }
+ }
+ if(bodies.length<2)return;
+ const changed=new Set();
+ const diameter=2*BALL;
+ for(let pass=0;pass<3;pass++){
+  for(let i=0;i<bodies.length;i++)for(let j=i+1;j<bodies.length;j++){
+   const a=bodies[i],b=bodies[j],dx=b.x-a.x,ds=b.s-a.s;
+   const distance=Math.hypot(dx,ds);
+   if(distance>=diameter)continue;
+   const nx=distance>1e-6?dx/distance:1,ns=distance>1e-6?ds/distance:0;
+   const overlap=(diameter-distance)*.505;
+   // Equal masses separate and exchange momentum along the contact normal.
+   a.x-=nx*overlap;a.s-=ns*overlap;
+   b.x+=nx*overlap;b.s+=ns*overlap;
+   const speed=(b.vx-a.vx)*nx+(b.vs-a.vs)*ns;
+   if(speed<0){
+    const impulse=-.67*speed;
+    a.vx-=impulse*nx;a.vs-=impulse*ns;
+    b.vx+=impulse*nx;b.vs+=impulse*ns;
+    if(-speed>.22)w.vortexImpacts++;
+   }
+   changed.add(a);changed.add(b);
+  }
+ }
+ for(const body of changed)storeBowlBody(body,w.time);
+}
+
 function jumpPosition(m){
  const {jump,startX,apex}=m.flight;
  const t=clamp((m.s-jump.takeoff)/(jump.land-jump.takeoff),0,1);
@@ -180,7 +242,7 @@ function create(seed){
  }));
  return {
   marbles,time:0,results:[],podiumAt:null,leaderChanges:0,leader:null,
-  nextVortexExit:0,vortexExits:[]
+  nextVortexExit:0,vortexExits:[],vortexImpacts:0
  };
 }
 function step(w,dt=STEP,coast=false){
@@ -220,7 +282,8 @@ function step(w,dt=STEP,coast=false){
    m.flight={jump,startX:m.x,apex:jump.arc*clamp(m.v/9.1,.73,1.23)};
    continue;
   }
-  if(!m.inVortexDone&&prev<vortex.entry&&m.s>=vortex.entry){
+  if(!m.inVortexDone&&m.s>=vortex.entry){
+   m.x=clamp(m.x,-HALF+BALL,HALF-BALL);
    enterVortex(w,m);
    continue;
   }
@@ -258,6 +321,7 @@ function step(w,dt=STEP,coast=false){
    crossed.push({m,at});
   }
  }
+ collideInBowl(w);
  for(let i=0;i<7;i++)for(let j=i+1;j<7;j++){
   const a=w.marbles[i],b=w.marbles[j];if(a.finished||b.finished||a.orbit||b.orbit||a.flight||b.flight)continue;
   const dx=b.x-a.x,dz=b.s-a.s,d=Math.hypot(dx,dz);
