@@ -247,13 +247,12 @@ function drainGeometry(){
  };
  for(let i=0;i<40;i++){
   const a=i*Math.PI/20,b=(i+1)*Math.PI/20;
-  quad(throat,[throatPoint(a),throatPoint(b),throatPoint(b,-.63),throatPoint(a,-.63)],
+  quad(throat,[throatPoint(a),throatPoint(b),throatPoint(b,-.42),throatPoint(a,-.42)],
    [-Math.cos(a),0,-Math.sin(a)],[.24,.28,.34]);
  }
- const floor=(s,x)=>P.point(s,x,-v.drop+.014);
- const spanAt=s=>mix(.8,P.HALF,clamp((s-v.s)/(upperEnd-v.s),0,1)**1.65);
+ const floor=(s,x)=>P.point(s,x,P.chuteSurface(s));
  for(let s=v.s-.85;s<upperEnd;s+=.15){
-  const next=Math.min(upperEnd,s+.15),a=spanAt(s),b=spanAt(next);
+  const next=Math.min(upperEnd,s+.15),a=P.chuteHalfWidth(s),b=P.chuteHalfWidth(next);
   quad(chute,[floor(s,-a),floor(s,a),floor(next,b),floor(next,-b)],up,[.47,.53,.63]);
  }
  const cap=(x,h)=>P.point(upperEnd,x,h);
