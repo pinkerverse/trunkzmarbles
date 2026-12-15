@@ -13,12 +13,15 @@ const pins=[
 const gates=[{s:43,phase:.5},{s:79,phase:3}]
  .map(gate=>({...gate,width:1.38,length:1.35,height:.44}));
 const vortex={s:55.7,entry:51.3,lip:60.6,exit:61.05,width:3.42,length:4.15,depth:1.4,hole:.72,drop:2.23};
+const launchGate={s:275,hold:1.25,stagger:.14,liftTime:.28,lift:1.18};
 const boosts=[
  {start:22.1,end:25.1,x:1.32,half:1.25},
  {start:88.5,end:91.8,x:-1.32,half:1.25},
  {start:111,end:114.5,x:1.25,half:1.25},
  {start:173,end:176.5,x:-1.12,half:1.55},
  {start:241,end:245,x:.7,half:1.45},
+ {start:275.03,end:278.4,x:-1.8,half:1.65,launchSpeed:12.8},
+ {start:275.03,end:278.4,x:1.8,half:1.65,launchSpeed:12.8},
  {start:294,end:297.6,x:1.28,half:1.25}
 ];
 const jumps=[
@@ -283,6 +286,16 @@ function advanceJump(w,m,dt){
  m.v*=.94;
 }
 
+function launchGateLift(w,side){
+ if(w.launchAt===null)return 0;
+ const delay=side===w.launchFirstSide?0:launchGate.stagger;
+ const t=clamp((w.time-w.launchAt-delay)/launchGate.liftTime,0,1);
+ return launchGate.lift*t*t*(3-2*t);
+}
+function launchGateBlocks(w,x){
+ return (x<BALL&&launchGateLift(w,-1)<2*BALL)||(x>-BALL&&launchGateLift(w,1)<2*BALL);
+}
+
 function create(seed){
  function random(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;}
  const order=names.map((_,i)=>i);
@@ -294,7 +307,8 @@ function create(seed){
  }));
  return {
   marbles,time:0,results:[],podiumAt:null,leaderChanges:0,leader:null,
-  nextVortexExit:0,vortexExits:[],vortexImpacts:0
+  nextVortexExit:0,vortexExits:[],vortexImpacts:0,
+  launchAt:null,launchFirstSide:random()<.5?-1:1
  };
 }
 function step(w,dt=STEP,coast=false){
@@ -311,6 +325,8 @@ function step(w,dt=STEP,coast=false){
   if(next&&w.time>=earliest){startDrain(next);w.nextVortexExit=w.time+.26;}
  }
  const crossed=[];
+ const gateStop=launchGate.s-BALL;
+ const gateQueue=[];
  for(const m of w.marbles){
   if(m.finished){
    const before=m.s;
@@ -329,6 +345,14 @@ function step(w,dt=STEP,coast=false){
   m.vx+=(-4.4*Math.sin(bank(m.s))-.64*trackCurvature(m.s)*m.v**2-m.vx*.75)*dt;
   m.x+=m.vx*dt;
   m.s+=m.v*dt;
+  if(prev>=gateStop-2*BALL&&prev<=gateStop){
+   gateQueue.push(m);
+   if(m.s>gateStop&&launchGateBlocks(w,m.x)){
+    w.launchAt??=w.time+launchGate.hold;
+    m.s=gateStop;
+    m.v=0;
+   }
+  }
   const jump=jumps[m.jumpsLanded];
   if(jump&&m.s>=jump.takeoff){
    m.s=jump.takeoff;
@@ -345,7 +369,7 @@ function step(w,dt=STEP,coast=false){
    if(m.s<pad.start||m.s>pad.end||Math.abs(m.x-pad.x)>pad.half)continue;
    m.boostsUsed|=1<<i;
    m.boostUntil=w.time+.85;
-   m.v=Math.min(15.7,m.v+3.5);
+   m.v=pad.launchSpeed??Math.min(15.7,m.v+3.5);
   }
   for(const [i,p] of pins.entries()){
    const dx=m.x-p.x;
@@ -385,6 +409,12 @@ function step(w,dt=STEP,coast=false){
   const rel=(b.vx-a.vx)*nx+(b.v-a.v)*nz;
   if(rel<0){const impulse=-.58*rel;a.vx-=nx*impulse;b.vx+=nx*impulse;a.v-=nz*impulse;b.v+=nz*impulse;}
  }
+ for(const m of gateQueue){
+  if(m.s>gateStop&&launchGateBlocks(w,m.x)){
+   m.s=gateStop;
+   m.v=0;
+  }
+ }
  for(const m of w.marbles){
   m.x=clamp(m.x,-HALF+BALL,HALF-BALL);
   const nextJump=jumps[m.jumpsLanded];
@@ -399,7 +429,7 @@ function step(w,dt=STEP,coast=false){
  if(w.leader!==null&&w.leader!==lead.id)w.leaderChanges++;
  w.leader=lead.id;
 }
-const api={END,RUNOUT,HALF,BALL,STEP,names,colors,pins,gates,vortex,boosts,jumps,point,gateX,bumpHeight,chuteSurface,chuteHalfWidth,vortexPose,jumpPosition,create,step};
+const api={END,RUNOUT,HALF,BALL,STEP,names,colors,pins,gates,vortex,boosts,jumps,launchGate,launchGateLift,point,gateX,bumpHeight,chuteSurface,chuteHalfWidth,vortexPose,jumpPosition,create,step};
 if(typeof module!=='undefined')module.exports=api;
 else root.PrismRace=api;
 })(typeof window==='undefined'?globalThis:window);

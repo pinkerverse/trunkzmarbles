@@ -246,6 +246,28 @@ function boostGeometry(){
  return {base:mesh(base),arrows:mesh(arrows)};
 }
 
+function launchGateGeometry(){
+ const posts=[],leaves=[];
+ const s=P.launchGate.s;
+ for(const side of [-1,1]){
+  const leaf=[];
+  const left=side<0?-half:0,right=side<0?0:half;
+  const p=(x,h,depth=0)=>P.point(s+depth,x,h);
+  const top=.42,back=.18;
+  quad(leaf,[p(left,0),p(right,0),p(right,top),p(left,top)],[0,0,-1],[.60,.64,.72]);
+  quad(leaf,[p(left,top),p(right,top),p(right,top,back),p(left,top,back)],up,[.88,.90,.96]);
+  quad(leaf,[p(left,.29,-.005),p(right,.29,-.005),p(right,.34,-.005),p(left,.34,-.005)],
+   [0,0,-1],[.93,.95,1]);
+  leaves.push({side,mesh:mesh(leaf)});
+  const inner=side*half,outer=side*(half+.16);
+  const height=P.launchGate.lift+top+.05;
+  quad(posts,[p(inner,0),p(outer,0),p(outer,height),p(inner,height)],[0,0,-1],[.64,.68,.77]);
+  quad(posts,[p(inner,0),p(inner,0,back+.13),p(inner,height,back+.13),p(inner,height)],
+   [-side,0,0],[.37,.43,.54]);
+ }
+ return {posts:mesh(posts),leaves};
+}
+
 function drainGeometry(){
  const throat=[],chute=[];
  const v=P.vortex;
@@ -270,6 +292,7 @@ function drainGeometry(){
 
 const trackMesh=mesh(deck),wallMesh=mesh(wallFaces),railMesh=mesh(wallCaps);
 const detailMesh=mesh(details),pads=boostGeometry(),drain=drainGeometry(),jumpEdges=jumpTrim();
+const launch=launchGateGeometry();
 const shadowMesh=mesh([]);
 function sphere(){
  const v=[];
@@ -458,6 +481,8 @@ function render(){
  draw(detailMesh);draw(jumpEdges,[0,0,0],1,1);
  draw(pads.base,[0,0,0],1,1,.86);
  draw(pads.arrows,[0,0,0],1,1);
+ draw(launch.posts);
+ for(const leaf of launch.leaves)draw(leaf.mesh,[0,P.launchGateLift(world,leaf.side),0],1,1);
  paintShadows(positions,false);
  for(const {marble,trace} of positions){
   if(!belowDeck(trace))paintMarble(marble,trace);
