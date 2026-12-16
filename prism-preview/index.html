@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050507">
+<title>TRUNKZ — Prism Run</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#050507;color:#f9f8ff}
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center}main{width:min(100vw,56.25dvh);aspect-ratio:9/16;position:relative;overflow:hidden;background:#08080d}
+canvas{width:100%;height:100%;display:block}button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:2px solid #fff;outline-offset:4px}
+.hud{position:absolute;inset:0;pointer-events:none}.brand{position:absolute;top:5%;left:8%;font-size:11px;letter-spacing:.29em;font-weight:750;text-shadow:0 2px 8px #000}.brand span{display:block;color:#bdb9cf;letter-spacing:.17em;font-size:9px;margin-top:6px}
+.race{position:absolute;top:5%;right:8%;display:flex;align-items:center;gap:7px;font-size:10px;letter-spacing:.1em;text-shadow:0 2px 5px black}.race i{width:8px;height:8px;border-radius:50%}
+.progress{position:absolute;top:10%;left:8%;right:8%;height:2px;background:#ffffff24}.progress i{display:block;width:0;height:100%;background:#f4eaff}
+.panel{position:absolute;bottom:0;left:0;right:0;padding:36px 7% 8%;background:linear-gradient(transparent,#08080eea 22%,#08080e 54%);text-align:center}.eyebrow{color:#c6c1d6;letter-spacing:.23em;font-size:9px;font-weight:700}.panel h1{margin:5px 0 15px;font-weight:450;font-size:clamp(27px,7vw,38px);letter-spacing:-.05em}
+.picks{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:15px}.pick{min-width:0;aspect-ratio:1;background:#ffffff0c;border:1px solid #ffffff25;border-radius:50%;padding:2px}.pick[aria-pressed=true]{border-color:#fff;background:#ffffff30;box-shadow:0 0 14px #ffffff30}.pick img,.podium img{width:100%;height:auto;display:block}
+.action{width:100%;border:1px solid #fefcff;padding:12px 16px;border-radius:100px;background:#f3effb;color:#171522;font-weight:700;font-size:13px;letter-spacing:.02em}
+.count{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font-size:76px;font-weight:300;text-shadow:0 0 40px #000,0 2px 18px #000;letter-spacing:-.09em}.panel[hidden],.count[hidden],.hud[hidden]{display:none}
+.podium{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 auto 16px;max-width:240px}.podium div{border:1px solid #ffffff24;border-radius:12px;background:#ffffff0e;padding:8px 4px;font-size:9px;letter-spacing:.09em}.podium img{width:38px;margin:0 auto 6px}.podium b{display:block;margin-bottom:4px;color:#beb6d4;font-size:10px}
+</style>
+</head>
+<body>
+<main id="app" aria-label="Prism Run 3D marble race">
+ <canvas id="scene" role="img" aria-label="A three-dimensional frosted glass track with a glass vortex, jump ramps and speed strips and colorful TRUNKZ marbles"></canvas>
+ <div class="hud" id="hud" hidden><div class="brand">TRUNKZ<span>PRISM RUN</span></div><div class="race"><i id="leaderDot"></i><span id="leader"></span></div><div class="progress"><i id="progress"></i></div></div>
+ <div class="count" id="count" aria-hidden="true" hidden></div>
+ <section class="panel" id="pickPanel"><div class="eyebrow">TRUNKZ · PRISM RUN</div><h1>Pick your marble</h1><div class="picks" id="picks"></div><button class="action" id="start" disabled>Loading glass track…</button></section>
+ <section class="panel" id="result" hidden><div class="eyebrow">FINAL STANDINGS</div><h1 id="resultTitle"></h1><div class="podium" id="podium"></div><button class="action" id="again">Race again</button></section>
+</main>
+<script src="./race.js?v=12"></script>
+<script src="./prism.js?v=13"></script>
+</body>
+</html>
